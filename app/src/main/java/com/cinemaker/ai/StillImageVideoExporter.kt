@@ -354,6 +354,27 @@ object StillImageVideoExporter {
         if (preset == "Orbit 360°") canvas.rotate(1.2f * kotlin.math.sin(progress * Math.PI * 2).toFloat(), WIDTH / 2f, HEIGHT / 2f)
         canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), paint)
         canvas.restore()
+
+        // Permanent creator signature: rendered into every frame before H.264 encoding.
+        val signature = "# c. Majid. Naraghizadeh"
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(230, 232, 195, 125)
+            textSize = 21f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setShadowLayer(2.5f, 1f, 1f, android.graphics.Color.BLACK)
+        }
+        val margin = 20f
+        val textWidth = textPaint.measureText(signature)
+        val textX = WIDTH - margin - textWidth
+        val baseline = HEIGHT - 25f
+        val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(105, 0, 0, 0)
+        }
+        canvas.drawRoundRect(
+            textX - 10f, baseline - 25f, WIDTH - 10f, baseline + 8f,
+            9f, 9f, backgroundPaint
+        )
+        canvas.drawText(signature, textX, baseline, textPaint)
     }
 
     private fun toNv12(bitmap: Bitmap): ByteArray {

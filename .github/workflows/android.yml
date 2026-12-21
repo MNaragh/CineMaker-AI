@@ -2,6 +2,8 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
+    branches: [ "main", "feature/**" ]
+  pull_request:
     branches: [ "main" ]
 jobs:
   build:
@@ -23,6 +25,13 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Download Depth Anything V2 Small model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://github.com/shubham0204/Depth-Anything-Android/releases/download/model-v2/fused_model_uint8_256.onnx" \
+            -o app/src/main/assets/fused_model_uint8_256.onnx
+          test -s app/src/main/assets/fused_model_uint8_256.onnx
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK

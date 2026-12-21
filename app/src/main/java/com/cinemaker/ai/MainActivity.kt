@@ -1,6 +1,8 @@
 package com.cinemaker.ai
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -24,6 +27,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF101116)
 private val Panel = Color(0xFF1B1D25)
@@ -45,13 +50,16 @@ fun CineMakerHome() {
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var isRendering by remember { mutableStateOf(false) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
+    var depthPhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var depthMap by remember { mutableStateOf<Bitmap?>(null) }
+    var isBuilding3d by remember { mutableStateOf(false) }
     var page by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         imageUri = it
-        if (it != null) notice = "عکس انتخاب شد."
+        if (it != null) { notice = "عکس انتخاب شد."; depthPhoto = null; depthMap = null }
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         audioUri = it
@@ -108,7 +116,64 @@ fun CineMakerHome() {
                                     Text(if (audioUri == null) "＋ انتخاب صدا (WAV / MP3 / M4A)" else "✓ صدا انتخاب شد")
                                 }
                                 if (audioUri != null) Text("صدا هنگام خروجی به AAC تبدیل می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                if (imageUri != null) {
+                                    OutlinedButton(
+                                        enabled = !isBuilding3d,
+                                        onClick = {
+                                            val selected = imageUri
+                                            if (selected != null) {
+                                                isBuilding3d = true
+                                                depthPhoto = null
+                                                depthMap = null
+                                                notice = "در حال تحلیل عمق عکس و ساخت مش سه‌بعدی روی گوشی…"
+                                                scope.launch {
+                                                    var loaded: Bitmap? = null
+                                                    try {
+                                                        val decoded = withContext(Dispatchers.IO) {
+                                                            context.contentResolver.openInputStream(selected).use { stream ->
+                                                                requireNotNull(stream) { "عکس باز نشد." }
+                                                                BitmapFactory.decodeStream(stream) ?: error("خواندن عکس ناموفق بود.")
+                                                            }
+                                                        }
+                                                        loaded = decoded
+                                                        val maxSide = maxOf(decoded.width, decoded.height)
+                                                        val photoFor3d = if (maxSide > 768) {
+                                                            val ratio = 768f / maxSide
+                                                            Bitmap.createScaledBitmap(decoded,
+                                                                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                                                                (decoded.height * ratio).toInt().coerceAtLeast(1), true)
+                                                        } else decoded
+                                                        if (photoFor3d !== decoded) decoded.recycle()
+                                                        val estimator = DepthAnythingEstimator(context)
+                                                        val estimatedDepth = try { estimator.estimate(photoFor3d) } finally { estimator.close() }
+                                                        depthPhoto = photoFor3d
+                                                        depthMap = estimatedDepth
+                                                        notice = "مدل برجسته سه‌بعدی ساخته شد؛ دوربین در پیش‌نمایش حرکت می‌کند."
+                                                    } catch (error: Exception) {
+                                                        loaded?.recycle()
+                                                        notice = "ساخت مدل سه‌بعدی ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                                    } finally {
+                                                        isBuilding3d = false
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (isBuilding3d) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        else Text("ساخت مدل سه‌بعدی از عکس")
+                                    }
+                                }
                             }
+                        }
+                        if (depthPhoto != null && depthMap != null) {
+                            Text("پیش‌نمایش سه‌بعدی مبتنی بر نقشه عمق", color = Gold, style = MaterialTheme.typography.titleMedium)
+                            AndroidView(
+                                factory = { viewContext -> DepthMeshSurfaceView(viewContext, depthPhoto!!, depthMap!!) },
+                                modifier = Modifier.fillMaxWidth().height(300.dp)
+                            )
+                            Text("این مدل برجسته‌سازی سه‌بعدی از یک عکس است؛ بخش‌های پنهان پشت سوژه بازسازی قطعی نمی‌شوند. خروجی MP4 فعلی هنوز از رندر دوبعدی استفاده می‌کند.",
+                                color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                         }
                         Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
                         listOf("Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out").forEach { item ->
