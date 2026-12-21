@@ -141,7 +141,7 @@ fun CineMakerHome() {
                             notice = "در حال ساخت ویدئوی " + durationSeconds + " ثانیه‌ای روی گوشی…"
                             scope.launch {
                                 try {
-                                    resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds)
+                                    resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds, audioUri, preset)
                                     notice = "ویدئوی " + durationSeconds + " ثانیه‌ای ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                 } catch (error: Exception) {
                                     notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
