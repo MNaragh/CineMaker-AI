@@ -1,16 +1,26 @@
 package com.cinemaker.ai
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+private val Ink = Color(0xFF101116)
+private val Panel = Color(0xFF1B1D25)
+private val Gold = Color(0xFFE0B66D)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,33 +31,82 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun CineMakerHome() {
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    var imageUri by remember { mutableStateOf<Uri?>(null) }
+    var audioUri by remember { mutableStateOf<Uri?>(null) }
+    var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var preset by remember { mutableStateOf("Epic Shot") }
+    var notice by remember { mutableStateOf("برای شروع، عکس و صدای موردنظر را انتخاب کن.") }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        imageUri = it
+        if (it != null) notice = "عکس انتخاب شد."
+    }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        audioUri = it
+        if (it != null) notice = "فایل صوتی انتخاب شد."
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        videoUri = it
+        if (it != null) notice = "ویدئوی ورودی انتخاب شد."
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Gold, secondary = Color(0xFFB88C50),
+        background = Ink, surface = Panel,
+        onPrimary = Ink, onBackground = Color(0xFFF5F1EA),
+        onSurface = Color(0xFFF5F1EA)
+    )) {
+        Surface(Modifier.fillMaxSize(), color = Ink) {
             Column(
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text("CineMaker AI", style = MaterialTheme.typography.headlineLarge)
-                Text("استودیوی ویدئوسازی سینمایی", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "نسخه آغازین؛ ابزارهای تدوین آفلاین در اولویت هستند و قابلیت‌های هوش مصنوعی آنلاین به‌صورت مرحله‌ای اضافه می‌شوند.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                var selectedMode by remember { mutableStateOf("ساخت ویدئو از عکس") }
-                var status by remember { mutableStateOf("برای شروع، یک ابزار را انتخاب کنید.") }
-                listOf("ساخت ویدئو از عکس", "تدوین ویدئو", "افکت‌های سینمایی", "حرکت دوربین").forEach { mode ->
-                    OutlinedButton(
-                        onClick = {
-                            selectedMode = mode
-                            status = "بخش «$mode» در حال آماده‌سازی است."
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(mode) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("CINEMAKER", style = MaterialTheme.typography.labelLarge, color = Gold)
+                        Text("AI STUDIO", style = MaterialTheme.typography.headlineMedium)
+                        Text("استودیوی شخصی ساخت ویدئو", color = Color.LightGray)
+                    }
+                    Text("✦", color = Gold, style = MaterialTheme.typography.displaySmall)
                 }
-                Text("انتخاب فعلی: $selectedMode", style = MaterialTheme.typography.titleSmall)
-                Text(status, style = MaterialTheme.typography.bodySmall)
-                Text("نسخه 0.1.0", style = MaterialTheme.typography.labelSmall)
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("پروژه جدید", style = MaterialTheme.typography.titleLarge)
+                        Text("رسانه‌های پروژه را انتخاب کن", color = Color.LightGray)
+                        OutlinedButton(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
+                            Text(if (imageUri == null) "＋ انتخاب عکس چهره" else "✓ عکس انتخاب شد")
+                        }
+                        OutlinedButton(onClick = { audioPicker.launch("audio/*") }, Modifier.fillMaxWidth()) {
+                            Text(if (audioUri == null) "＋ انتخاب صدای واقعی" else "✓ صدا انتخاب شد")
+                        }
+                        OutlinedButton(onClick = { videoPicker.launch("video/*") }, Modifier.fillMaxWidth()) {
+                            Text(if (videoUri == null) "＋ انتخاب ویدئوی ورودی (اختیاری)" else "✓ ویدئو انتخاب شد")
+                        }
+                    }
+                }
+                Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
+                val presets = listOf("Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out")
+                presets.forEach { item ->
+                    val selected = preset == item
+                    Surface(
+                        onClick = { preset = item },
+                        color = if (selected) Color(0xFF3B3021) else Panel,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(item, Modifier.weight(1f), color = if (selected) Gold else Color.White)
+                            if (selected) Text("انتخاب‌شده", color = Gold)
+                        }
+                    }
+                }
+                Button(
+                    onClick = { notice = "رسانه‌ها آماده‌اند؛ موتور رندر ویدئوی MP4 هنوز به این نسخه متصل نشده است." },
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("ساخت ویدئو", style = MaterialTheme.typography.titleMedium) }
+                Text(notice, color = Gold)
+                Text("CineMaker AI • نسخه توسعه", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
