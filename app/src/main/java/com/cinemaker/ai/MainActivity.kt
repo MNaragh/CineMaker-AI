@@ -106,7 +106,29 @@ fun CineMakerHome() {
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("ساخت ویدئو", style = MaterialTheme.typography.titleMedium) }
                 Text(notice, color = Gold)
-                Text("CineMaker AI • نسخه توسعه", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("درباره سازنده", style = MaterialTheme.typography.titleLarge, color = Gold)
+                        Text("Majid Naraghizadeh", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "پژوهشگر حوزه روان‌شناسی و نویسنده چند مقاله؛ کارشناس توان‌بخشی سازمان بهزیستی؛ دانشجوی زبان انگلیسی و مدرس زبان؛ علاقه‌مند و ایده‌پرداز فناوری هوش مصنوعی و بنیان‌گذار و طراح CineMaker AI.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text("ارتباط: Majidnaraghi1399@gmail.com", color = Gold)
+                        Text(
+                            "تصویر سازنده پس از دریافت عکس اصلی در این بخش قرار می‌گیرد.",
+                            color = Color.LightGray,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Text("طراحی و توسعه: Majid Naraghizadeh", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
