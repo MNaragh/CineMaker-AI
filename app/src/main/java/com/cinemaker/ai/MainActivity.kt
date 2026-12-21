@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,7 +16,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
 private val Ink = Color(0xFF101116)
@@ -112,20 +116,36 @@ fun CineMakerHome() {
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("درباره سازنده", style = MaterialTheme.typography.titleLarge, color = Gold)
-                        Text("Majid Naraghizadeh", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.creator_portrait),
+                                contentDescription = "تصویر سازنده CineMaker AI",
+                                modifier = Modifier
+                                    .width(112.dp)
+                                    .height(148.dp)
+                                    .clip(RoundedCornerShape(16.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Majid Naraghizadeh", style = MaterialTheme.typography.titleMedium)
+                                Text("بنیان‌گذار و طراح CineMaker AI", color = Gold, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         Text(
                             "پژوهشگر حوزه روان‌شناسی و نویسنده چند مقاله؛ کارشناس توان‌بخشی سازمان بهزیستی؛ دانشجوی زبان انگلیسی و مدرس زبان؛ علاقه‌مند و ایده‌پرداز فناوری هوش مصنوعی و بنیان‌گذار و طراح CineMaker AI.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text("ارتباط: Majidnaraghi1399@gmail.com", color = Gold)
-                        Text(
-                            "تصویر سازنده پس از دریافت عکس اصلی در این بخش قرار می‌گیرد.",
-                            color = Color.LightGray,
-                            style = MaterialTheme.typography.bodySmall
-                        )
                     }
                 }
                 Text("طراحی و توسعه: Majid Naraghizadeh", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
