@@ -16,26 +16,24 @@ import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Offline 5-second H.264 video from a still image, with a gentle zoom. */
+/** Offline H.264 still-image video exporter. WAV/PCM audio is transcoded to AAC before MP4 muxing. */
 object StillImageVideoExporter {
     private const val WIDTH = 720
     private const val HEIGHT = 1280
     private const val FPS = 30
-    private const val MIME = "video/avc"
+    private const val VIDEO_MIME = "video/avc"
 
     suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot"): Uri = withContext(Dispatchers.IO) {
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
-        require(Build.VERSION.SDK_INT >= 29) {
-            "ذخیره مستقیم در گالری در این نسخه به اندروید ۱۰ یا بالاتر نیاز دارد."
-        }
+        require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
         val bitmap = context.contentResolver.openInputStream(source).use { stream ->
             requireNotNull(stream) { "فایل عکس باز نشد." }
-            android.graphics.BitmapFactory.decodeStream(stream)
-                ?: throw IllegalArgumentException("فرمت عکس پشتیبانی نشد.")
+            android.graphics.BitmapFactory.decodeStream(stream) ?: throw IllegalArgumentException("فرمت عکس پشتیبانی نشد.")
         }
         val name = "CineMaker_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
         val values = ContentValues().apply {
@@ -47,143 +45,288 @@ object StillImageVideoExporter {
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("ساخت فایل خروجی در گالری ناموفق بود.")
+        var tempAac: File? = null
         try {
+            if (audioSource != null) tempAac = transcodeAudioToAac(context, audioSource)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmap, pfd.fileDescriptor, durationSeconds, audioSource, preset)
+                render(context, bitmap, pfd.fileDescriptor, durationSeconds, tempAac, preset)
             }
-            resolver.update(uri, ContentValues().apply {
-                put(MediaStore.Video.Media.IS_PENDING, 0)
-            }, null, null)
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
             uri
         } catch (error: Throwable) {
             resolver.delete(uri, null, null)
             throw error
         } finally {
             bitmap.recycle()
+            tempAac?.delete()
         }
     }
 
-    private fun render(context: Context, bitmap: Bitmap, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioSource: Uri?, preset: String) {
-        val format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
+    /** Decodes source audio (including WAV/PCM) and encodes AAC-LC into a temporary M4A container. */
+    private fun transcodeAudioToAac(context: Context, source: Uri): File {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var encoder: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        val outputFile = File.createTempFile("cinemaker_audio_", ".m4a", context.cacheDir)
+        try {
+            extractor.setDataSource(context, source, null)
+            var sourceTrack = -1
+            var sourceFormat: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    sourceTrack = i
+                    sourceFormat = f
+                    break
+                }
+            }
+            require(sourceTrack >= 0 && sourceFormat != null) { "فایل انتخاب‌شده ترک صوتی ندارد." }
+            val inputFormat = sourceFormat!!
+            val inputMime = inputFormat.getString(MediaFormat.KEY_MIME)!!
+            val sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            val channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+            extractor.selectTrack(sourceTrack)
+            decoder = MediaCodec.createDecoderByType(inputMime)
+            decoder.configure(inputFormat, null, null, 0)
+            decoder.start()
+
+            val aacFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
+            }
+            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            encoder.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+
+            val decInfo = MediaCodec.BufferInfo()
+            val encInfo = MediaCodec.BufferInfo()
+            var extractorDone = false
+            var decoderDone = false
+            var encoderInputDone = false
+            var encoderFormatReady = false
+            var outputTrack = -1
+            var muxerStarted = false
+            var pendingPcm: ByteArray? = null
+            var pendingPts = 0L
+            var pendingOffset = 0
+            var lastPts = 0L
+
+            while (true) {
+                if (!extractorDone) {
+                    val inIndex = decoder.dequeueInputBuffer(0)
+                    if (inIndex >= 0) {
+                        val inBuffer = decoder.getInputBuffer(inIndex)!!
+                        inBuffer.clear()
+                        val size = extractor.readSampleData(inBuffer, 0)
+                        if (size < 0) {
+                            decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            extractorDone = true
+                        } else {
+                            val pts = extractor.sampleTime.coerceAtLeast(0)
+                            decoder.queueInputBuffer(inIndex, 0, size, pts, extractor.sampleFlags)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                if (pendingPcm != null || decoderDone) {
+                    val inIndex = encoder.dequeueInputBuffer(0)
+                    if (inIndex >= 0) {
+                        val inBuffer = encoder.getInputBuffer(inIndex)!!
+                        inBuffer.clear()
+                        if (pendingPcm != null) {
+                            val pcm = pendingPcm!!
+                            val count = minOf(inBuffer.remaining(), pcm.size - pendingOffset)
+                            inBuffer.put(pcm, pendingOffset, count)
+                            val pts = pendingPts
+                            val bytesPerFrame = channels * 2
+                            val durationUs = count.toLong() * 1_000_000L / (sampleRate.toLong() * bytesPerFrame)
+                            encoder.queueInputBuffer(inIndex, 0, count, pts, 0)
+                            pendingOffset += count
+                            pendingPts += durationUs
+                            if (pendingOffset >= pcm.size) {
+                                pendingPcm = null
+                                pendingOffset = 0
+                            }
+                        } else if (decoderDone && !encoderInputDone) {
+                            encoder.queueInputBuffer(inIndex, 0, 0, lastPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            encoderInputDone = true
+                        }
+                    }
+                }
+
+                val decOut = decoder.dequeueOutputBuffer(decInfo, 0)
+                if (decOut >= 0) {
+                    val out = decoder.getOutputBuffer(decOut)
+                    if (decInfo.size > 0 && out != null) {
+                        val bytes = ByteArray(decInfo.size)
+                        out.position(decInfo.offset)
+                        out.limit(decInfo.offset + decInfo.size)
+                        out.get(bytes)
+                        pendingPcm = bytes
+                        pendingPts = decInfo.presentationTimeUs
+                        pendingOffset = 0
+                    }
+                    if ((decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) decoderDone = true
+                    decoder.releaseOutputBuffer(decOut, false)
+                }
+
+                when (val encOut = encoder.dequeueOutputBuffer(encInfo, 0)) {
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        if (!encoderFormatReady) {
+                            outputTrack = muxer.addTrack(encoder.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                            encoderFormatReady = true
+                        }
+                    }
+                    else -> if (encOut >= 0) {
+                        val out = encoder.getOutputBuffer(encOut)
+                        if (encInfo.size > 0 && out != null) {
+                            check(muxerStarted) { "فرمت صدای AAC آماده نشد." }
+                            out.position(encInfo.offset)
+                            out.limit(encInfo.offset + encInfo.size)
+                            muxer.writeSampleData(outputTrack, out, encInfo)
+                            lastPts = encInfo.presentationTimeUs
+                        }
+                        val eos = (encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        encoder.releaseOutputBuffer(encOut, false)
+                        if (eos) break
+                    }
+                }
+            }
+            check(muxerStarted) { "تبدیل صدا به AAC ناموفق بود." }
+            return outputFile
+        } catch (e: Throwable) {
+            outputFile.delete()
+            throw IllegalArgumentException("تبدیل فایل صوتی به AAC ناموفق بود: " + (e.message ?: "فرمت پشتیبانی‌نشده"), e)
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+            try { decoder?.stop() } catch (_: Exception) {}
+            try { decoder?.release() } catch (_: Exception) {}
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { muxer?.stop() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun render(context: Context, bitmap: Bitmap, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String) {
+        val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
-        val encoder = MediaCodec.createEncoderByType(MIME)
+        val encoder = MediaCodec.createEncoderByType(VIDEO_MIME)
         val muxer = MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val extractor = if (audioSource != null) MediaExtractor() else null
+        val audioExtractor = if (audioFile != null) MediaExtractor() else null
         var audioTrack = -1
-        var audioTrackFormat: MediaFormat? = null
-        if (extractor != null) {
-            try {
-                extractor.setDataSource(context, audioSource!!, null)
-                for (i in 0 until extractor.trackCount) {
-                    val candidate = extractor.getTrackFormat(i)
-                    if (candidate.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+        var audioFormat: MediaFormat? = null
+        try {
+            if (audioExtractor != null) {
+                audioExtractor.setDataSource(audioFile!!.absolutePath)
+                for (i in 0 until audioExtractor.trackCount) {
+                    val candidate = audioExtractor.getTrackFormat(i)
+                    if (candidate.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC) {
                         audioTrack = i
-                        audioTrackFormat = candidate
-                        extractor.selectTrack(i)
+                        audioFormat = candidate
+                        audioExtractor.selectTrack(i)
                         break
                     }
                 }
-                if (audioTrack < 0) throw IllegalArgumentException("فایل انتخاب‌شده ترک صوتی قابل استفاده ندارد.")
-            } catch (error: Throwable) {
-                extractor.release()
+                require(audioTrack >= 0 && audioFormat != null) { "فایل AAC موقت قابل خواندن نیست." }
+            }
+            var started = false
+            var videoTrack = -1
+            var muxAudioTrack = -1
+            val info = MediaCodec.BufferInfo()
+            var frameBitmap: Bitmap? = null
+            try {
+                if (audioFormat != null) muxAudioTrack = muxer.addTrack(audioFormat!!)
+                encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                encoder.start()
+                frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(frameBitmap)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                val total = FPS * durationSeconds
+                var frame = 0
+                var inputEnded = false
+                var outputEnded = false
+                while (!outputEnded) {
+                    if (frame < total) {
+                        val index = encoder.dequeueInputBuffer(10_000)
+                        if (index >= 0) {
+                            val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
+                            input.clear()
+                            drawFrame(canvas, paint, bitmap, frame, total, preset)
+                            input.put(toNv12(frameBitmap))
+                            encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
+                            frame++
+                        }
+                    } else if (!inputEnded) {
+                        val index = encoder.dequeueInputBuffer(10_000)
+                        if (index >= 0) {
+                            encoder.queueInputBuffer(index, 0, 0, total * 1_000_000L / FPS, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEnded = true
+                        }
+                    }
+                    val outputIndex = encoder.dequeueOutputBuffer(info, 10_000)
+                    when {
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            videoTrack = muxer.addTrack(encoder.outputFormat)
+                            muxer.start()
+                            started = true
+                        }
+                        outputIndex >= 0 -> {
+                            val output = encoder.getOutputBuffer(outputIndex)
+                            if (info.size > 0 && output != null) {
+                                check(started) { "فرمت ویدئو آماده نشد." }
+                                output.position(info.offset)
+                                output.limit(info.offset + info.size)
+                                muxer.writeSampleData(videoTrack, output, info)
+                            }
+                            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputEnded = true
+                            encoder.releaseOutputBuffer(outputIndex, false)
+                        }
+                    }
+                }
+                if (audioExtractor != null && muxAudioTrack >= 0) {
+                    val maxInput = if (audioFormat!!.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+                        audioFormat!!.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(64 * 1024) else 1024 * 1024
+                    val buffer = java.nio.ByteBuffer.allocateDirect(maxInput.coerceAtMost(4 * 1024 * 1024))
+                    val audioInfo = MediaCodec.BufferInfo()
+                    val maxDurationUs = durationSeconds * 1_000_000L
+                    while (true) {
+                        buffer.clear()
+                        val size = audioExtractor.readSampleData(buffer, 0)
+                        if (size < 0) break
+                        val pts = audioExtractor.sampleTime
+                        if (pts < 0 || pts >= maxDurationUs) break
+                        audioInfo.set(0, size, pts, audioExtractor.sampleFlags)
+                        buffer.position(0)
+                        buffer.limit(size)
+                        muxer.writeSampleData(muxAudioTrack, buffer, audioInfo)
+                        if (!audioExtractor.advance()) break
+                    }
+                }
+            } finally {
+                frameBitmap?.recycle()
+                try { audioExtractor?.release() } catch (_: Exception) {}
+                try { encoder.stop() } catch (_: Exception) {}
                 encoder.release()
+                if (started) try { muxer.stop() } catch (_: Exception) {}
                 muxer.release()
-                throw IllegalArgumentException("خواندن فایل صوتی ممکن نشد: " + (error.message ?: "خطای نامشخص"), error)
             }
-        }
-        var started = false
-        var videoTrack = -1
-        val info = MediaCodec.BufferInfo()
-        var frameBitmap: Bitmap? = null
-        try {
-            if (audioTrackFormat != null) audioTrack = muxer.addTrack(audioTrackFormat!!)
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            encoder.start()
-            frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(frameBitmap)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            val total = FPS * durationSeconds
-            var frame = 0
-            var inputEnded = false
-            var outputEnded = false
-            while (!outputEnded) {
-                if (frame < total) {
-                    val index = encoder.dequeueInputBuffer(10_000)
-                    if (index >= 0) {
-                        val input = encoder.getInputBuffer(index)
-                            ?: throw IllegalStateException("ورودی انکودر در دسترس نیست.")
-                        input.clear()
-                        drawFrame(canvas, paint, bitmap, frame, total, preset)
-                        input.put(toNv12(frameBitmap))
-                        encoder.queueInputBuffer(index, 0, input.position(),
-                            frame * 1_000_000L / FPS, 0)
-                        frame++
-                    }
-                } else if (!inputEnded) {
-                    val index = encoder.dequeueInputBuffer(10_000)
-                    if (index >= 0) {
-                        encoder.queueInputBuffer(index, 0, 0,
-                            total * 1_000_000L / FPS, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        inputEnded = true
-                    }
-                }
-                val outputIndex = encoder.dequeueOutputBuffer(info, 10_000)
-                when {
-                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        if (started) throw IllegalStateException("فرمت خروجی دوباره تغییر کرد.")
-                        videoTrack = muxer.addTrack(encoder.outputFormat)
-                        muxer.start()
-                        started = true
-                    }
-                    outputIndex >= 0 -> {
-                        val output = encoder.getOutputBuffer(outputIndex)
-                        if (info.size > 0 && output != null) {
-                            if (!started) throw IllegalStateException("فرمت ویدئو آماده نشد.")
-                            output.position(info.offset)
-                            output.limit(info.offset + info.size)
-                            muxer.writeSampleData(videoTrack, output, info)
-                        }
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputEnded = true
-                        }
-                        encoder.releaseOutputBuffer(outputIndex, false)
-                    }
-                }
-            }
-            if (!started) throw IllegalStateException("انکودر نتوانست ویدئو بسازد.")
-            if (extractor != null && audioTrackFormat != null) {
-                val maxInput = if (audioTrackFormat!!.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
-                    audioTrackFormat!!.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(64 * 1024)
-                else 1024 * 1024
-                val audioBuffer = java.nio.ByteBuffer.allocateDirect(maxInput.coerceAtMost(4 * 1024 * 1024))
-                val audioInfo = MediaCodec.BufferInfo()
-                val maxDurationUs = durationSeconds * 1_000_000L
-                while (true) {
-                    audioBuffer.clear()
-                    val size = extractor.readSampleData(audioBuffer, 0)
-                    if (size < 0) break
-                    val pts = extractor.sampleTime
-                    if (pts < 0 || pts >= maxDurationUs) break
-                    audioInfo.set(0, size, pts, extractor.sampleFlags)
-                    audioBuffer.position(0)
-                    audioBuffer.limit(size)
-                    muxer.writeSampleData(audioTrack, audioBuffer, audioInfo)
-                    if (!extractor.advance()) break
-                }
-            }
-        } finally {
-            frameBitmap?.recycle()
-            try { extractor?.release() } catch (_: Exception) {}
-            try { encoder.stop() } catch (_: Exception) {}
-            encoder.release()
-            if (started) try { muxer.stop() } catch (_: Exception) {}
-            muxer.release()
+        } catch (e: Throwable) {
+            try { encoder.release() } catch (_: Exception) {}
+            try { audioExtractor?.release() } catch (_: Exception) {}
+            try { muxer.release() } catch (_: Exception) {}
+            throw e
         }
     }
 
@@ -191,7 +334,6 @@ object StillImageVideoExporter {
         canvas.drawColor(android.graphics.Color.BLACK)
         val progress = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
-        // Offline 2D camera moves; these are not AI-generated 3D camera paths.
         val zoom = when (preset) {
             "Earth Zoom-Out" -> 1.55f - 0.55f * progress
             "Drone Fly-In" -> 1.35f - 0.22f * progress
@@ -222,20 +364,18 @@ object StillImageVideoExporter {
         val bytes = ByteArray(width * height * 3 / 2)
         var yPos = 0
         var uvPos = width * height
-        for (row in 0 until height) {
-            for (col in 0 until width) {
-                val p = pixels[row * width + col]
-                val r = (p shr 16) and 255
-                val g = (p shr 8) and 255
-                val b = p and 255
-                val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-                bytes[yPos++] = y.coerceIn(0, 255).toByte()
-                if (row % 2 == 0 && col % 2 == 0) {
-                    val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-                    val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-                    bytes[uvPos++] = u.coerceIn(0, 255).toByte()
-                    bytes[uvPos++] = v.coerceIn(0, 255).toByte()
-                }
+        for (row in 0 until height) for (col in 0 until width) {
+            val p = pixels[row * width + col]
+            val r = (p shr 16) and 255
+            val g = (p shr 8) and 255
+            val b = p and 255
+            val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
+            bytes[yPos++] = y.coerceIn(0, 255).toByte()
+            if (row % 2 == 0 && col % 2 == 0) {
+                val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
+                val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
+                bytes[uvPos++] = u.coerceIn(0, 255).toByte()
+                bytes[uvPos++] = v.coerceIn(0, 255).toByte()
             }
         }
         return bytes
