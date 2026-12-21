@@ -129,20 +129,21 @@ fun CineMakerHome() {
                                                 scope.launch {
                                                     var loaded: Bitmap? = null
                                                     try {
-                                                        loaded = withContext(Dispatchers.IO) {
+                                                        val decoded = withContext(Dispatchers.IO) {
                                                             context.contentResolver.openInputStream(selected).use { stream ->
                                                                 requireNotNull(stream) { "عکس باز نشد." }
                                                                 BitmapFactory.decodeStream(stream) ?: error("خواندن عکس ناموفق بود.")
                                                             }
                                                         }
-                                                        val maxSide = maxOf(loaded.width, loaded.height)
+                                                        loaded = decoded
+                                                        val maxSide = maxOf(decoded.width, decoded.height)
                                                         val photoFor3d = if (maxSide > 768) {
                                                             val ratio = 768f / maxSide
-                                                            Bitmap.createScaledBitmap(loaded,
-                                                                (loaded.width * ratio).toInt().coerceAtLeast(1),
-                                                                (loaded.height * ratio).toInt().coerceAtLeast(1), true)
-                                                        } else loaded
-                                                        if (photoFor3d !== loaded) loaded.recycle()
+                                                            Bitmap.createScaledBitmap(decoded,
+                                                                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                                                                (decoded.height * ratio).toInt().coerceAtLeast(1), true)
+                                                        } else decoded
+                                                        if (photoFor3d !== decoded) decoded.recycle()
                                                         val estimator = DepthAnythingEstimator(context)
                                                         val estimatedDepth = try { estimator.estimate(photoFor3d) } finally { estimator.close() }
                                                         depthPhoto = photoFor3d
