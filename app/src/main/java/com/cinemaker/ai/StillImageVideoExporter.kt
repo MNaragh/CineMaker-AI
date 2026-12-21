@@ -24,10 +24,10 @@ object StillImageVideoExporter {
     private const val WIDTH = 720
     private const val HEIGHT = 1280
     private const val FPS = 30
-    private const val SECONDS = 5
     private const val MIME = "video/avc"
 
-    suspend fun export(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int): Uri = withContext(Dispatchers.IO) {
+        require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) {
             "ذخیره مستقیم در گالری در این نسخه به اندروید ۱۰ یا بالاتر نیاز دارد."
         }
@@ -49,7 +49,7 @@ object StillImageVideoExporter {
         try {
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(bitmap, pfd.fileDescriptor)
+                render(bitmap, pfd.fileDescriptor, durationSeconds)
             }
             resolver.update(uri, ContentValues().apply {
                 put(MediaStore.Video.Media.IS_PENDING, 0)
@@ -63,7 +63,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(bitmap: Bitmap, descriptor: java.io.FileDescriptor) {
+    private fun render(bitmap: Bitmap, descriptor: java.io.FileDescriptor, durationSeconds: Int) {
         val format = MediaFormat.createVideoFormat(MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
@@ -83,7 +83,7 @@ object StillImageVideoExporter {
             frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(frameBitmap)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            val total = FPS * SECONDS
+            val total = FPS * durationSeconds
             var frame = 0
             var inputEnded = false
             var outputEnded = false

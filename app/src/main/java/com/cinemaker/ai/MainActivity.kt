@@ -42,6 +42,7 @@ fun CineMakerHome() {
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var preset by remember { mutableStateOf("Epic Shot") }
+    var durationSeconds by remember { mutableIntStateOf(5) }
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var isRendering by remember { mutableStateOf(false) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
@@ -111,6 +112,25 @@ fun CineMakerHome() {
                         }
                     }
                 }
+                Text("مدت ویدئو", style = MaterialTheme.typography.titleLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(5, 10, 15, 20, 30).forEach { seconds ->
+                        Surface(
+                            onClick = { durationSeconds = seconds },
+                            color = if (durationSeconds == seconds) Color(0xFF3B3021) else Panel,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                "$seconds ثانیه",
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                color = if (durationSeconds == seconds) Gold else Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
                 Button(
                     enabled = imageUri != null && !isRendering,
                     onClick = {
@@ -118,11 +138,11 @@ fun CineMakerHome() {
                         if (selectedImage != null) {
                             isRendering = true
                             resultUri = null
-                            notice = "در حال ساخت ویدئوی MP4 روی گوشی…"
+                            notice = "در حال ساخت ویدئوی " + durationSeconds + " ثانیه‌ای روی گوشی…"
                             scope.launch {
                                 try {
-                                    resultUri = StillImageVideoExporter.export(context, selectedImage)
-                                    notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
+                                    resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds)
+                                    notice = "ویدئوی " + durationSeconds + " ثانیه‌ای ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                 } catch (error: Exception) {
                                     notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
                                 } finally {
