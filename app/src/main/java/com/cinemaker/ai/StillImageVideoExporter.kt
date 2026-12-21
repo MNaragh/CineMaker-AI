@@ -330,28 +330,57 @@ object StillImageVideoExporter {
         }
     }
 
+    /**
+     * Deterministic offline camera language.
+     * These are 2D camera-path simulations for a single still image, not true 3D parallax.
+     * Every path is eased and kept inside a crop-safe frame.
+     */
+    private data class CameraMove(
+        val zoomStart: Float,
+        val zoomEnd: Float,
+        val travelX: Float = 0f,
+        val travelY: Float = 0f,
+        val rollDegrees: Float = 0f,
+        val arcAmount: Float = 0f
+    )
+
+    private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
+
+    private fun cameraMove(preset: String): CameraMove = when (preset) {
+        "Indoor · Dolly In" -> CameraMove(1.02f, 1.24f, travelY = 0.015f)
+        "Indoor · Lateral Reveal" -> CameraMove(1.20f, 1.20f, travelX = 0.105f)
+        "Indoor · Soft Arc" -> CameraMove(1.12f, 1.18f, travelX = 0.075f, rollDegrees = 1.4f, arcAmount = 1f)
+        "Indoor · Crane Rise" -> CameraMove(1.18f, 1.12f, travelY = 0.105f)
+        "Outdoor · Push Through" -> CameraMove(1.04f, 1.30f, travelY = -0.035f)
+        "Outdoor · Aerial Rise" -> CameraMove(1.30f, 1.08f, travelY = 0.12f)
+        "Outdoor · Tracking Shot" -> CameraMove(1.22f, 1.22f, travelX = 0.14f)
+        "Outdoor · Epic Pullback" -> CameraMove(1.42f, 1.02f, travelY = -0.045f)
+        "Earth Zoom-Out" -> CameraMove(1.55f, 1.0f)
+        "Drone Fly-In" -> CameraMove(1.35f, 1.12f, travelY = 0.10f)
+        "Orbit 360°" -> CameraMove(1.18f, 1.18f, travelX = 0.045f, rollDegrees = 1.2f, arcAmount = 1f)
+        else -> CameraMove(1.0f, 1.20f, travelX = -0.025f)
+    }
+
     private fun drawFrame(canvas: Canvas, paint: Paint, source: Bitmap, frame: Int, total: Int, preset: String) {
         canvas.drawColor(android.graphics.Color.BLACK)
-        val progress = frame.toFloat() / (total - 1).coerceAtLeast(1)
+        val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
+        val p = smooth(raw)
+        val move = cameraMove(preset)
+        val zoom = move.zoomStart + (move.zoomEnd - move.zoomStart) * p
+        val wave = kotlin.math.sin(raw * Math.PI).toFloat()
+        val arc = if (move.arcAmount != 0f) kotlin.math.sin(raw * Math.PI * 2.0).toFloat() else 0f
+
         val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
-        val zoom = when (preset) {
-            "Earth Zoom-Out" -> 1.55f - 0.55f * progress
-            "Drone Fly-In" -> 1.35f - 0.22f * progress
-            "Orbit 360°" -> 1.12f + 0.06f * kotlin.math.sin(progress * Math.PI * 2).toFloat()
-            else -> 1.0f + 0.18f * progress
-        }
-        val driftX = when (preset) {
-            "Orbit 360°" -> kotlin.math.sin(progress * Math.PI * 2).toFloat() * WIDTH * 0.035f
-            "Epic Shot" -> -WIDTH * 0.025f * progress
-            else -> 0f
-        }
-        val driftY = if (preset == "Drone Fly-In") HEIGHT * 0.10f * (1f - progress) else 0f
         val w = source.width * base * zoom
         val h = source.height * base * zoom
+        val driftX = move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f
+        val driftY = -move.travelY * HEIGHT * (p - 0.5f) * 2f
         val left = (WIDTH - w) / 2f + driftX
         val top = (HEIGHT - h) / 2f + driftY
+
         canvas.save()
-        if (preset == "Orbit 360°") canvas.rotate(1.2f * kotlin.math.sin(progress * Math.PI * 2).toFloat(), WIDTH / 2f, HEIGHT / 2f)
+        val roll = move.rollDegrees * wave
+        canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
         canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), paint)
         canvas.restore()
 
@@ -370,10 +399,7 @@ object StillImageVideoExporter {
         val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.argb(105, 0, 0, 0)
         }
-        canvas.drawRoundRect(
-            textX - 10f, baseline - 25f, WIDTH - 10f, baseline + 8f,
-            9f, 9f, backgroundPaint
-        )
+        canvas.drawRoundRect(textX - 10f, baseline - 25f, WIDTH - 10f, baseline + 8f, 9f, 9f, backgroundPaint)
         canvas.drawText(signature, textX, baseline, textPaint)
     }
 
