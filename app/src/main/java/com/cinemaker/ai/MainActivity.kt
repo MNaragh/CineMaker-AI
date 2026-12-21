@@ -176,7 +176,7 @@ fun CineMakerHome() {
                                 color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                         }
                         Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
-                        listOf("Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out").forEach { item ->
+                        listOf("Indoor · Dolly In", "Indoor · Lateral Reveal", "Indoor · Soft Arc", "Indoor · Crane Rise", "Outdoor · Push Through", "Outdoor · Aerial Rise", "Outdoor · Tracking Shot", "Outdoor · Epic Pullback", "Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out").forEach { item ->
                             val selected = preset == item
                             Surface(onClick = { preset = item }, color = if (selected) Color(0xFF3B3021) else Panel,
                                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
