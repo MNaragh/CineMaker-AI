@@ -159,7 +159,7 @@ object StillImageVideoExporter {
                     }
                 }
 
-                val decOut = decoder.dequeueOutputBuffer(decInfo, 0)
+                val decOut = if (pendingPcm == null && !decoderDone) decoder.dequeueOutputBuffer(decInfo, 0) else MediaCodec.INFO_TRY_AGAIN_LATER
                 if (decOut >= 0) {
                     val out = decoder.getOutputBuffer(decOut)
                     if (decInfo.size > 0 && out != null) {
