@@ -341,7 +341,9 @@ object StillImageVideoExporter {
         val travelX: Float = 0f,
         val travelY: Float = 0f,
         val rollDegrees: Float = 0f,
-        val arcAmount: Float = 0f
+        val arcAmount: Float = 0f,
+        val continuousRollDegrees: Float = 0f,
+        val rapid: Boolean = false
     )
 
     private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
@@ -355,6 +357,9 @@ object StillImageVideoExporter {
         "Outdoor · Aerial Rise" -> CameraMove(1.30f, 1.08f, travelY = 0.12f)
         "Outdoor · Tracking Shot" -> CameraMove(1.22f, 1.22f, travelX = 0.14f)
         "Outdoor · Epic Pullback" -> CameraMove(1.42f, 1.02f, travelY = -0.045f)
+        "Dynamic · Vertical Chase" -> CameraMove(1.10f, 1.38f, travelX = 0.105f, travelY = 0.22f, rollDegrees = 5.5f, arcAmount = 1f, rapid = true)
+        "Dynamic · Spiral Rise" -> CameraMove(1.28f, 1.12f, travelX = 0.13f, travelY = 0.25f, rollDegrees = 8f, arcAmount = 1f, continuousRollDegrees = 5f, rapid = true)
+        "Dynamic · Rapid Orbit Chase" -> CameraMove(1.16f, 1.32f, travelX = 0.17f, travelY = 0.18f, rollDegrees = 6f, arcAmount = 1f, continuousRollDegrees = -7f, rapid = true)
         "Earth Zoom-Out" -> CameraMove(1.55f, 1.0f)
         "Drone Fly-In" -> CameraMove(1.35f, 1.12f, travelY = 0.10f)
         "Orbit 360°" -> CameraMove(1.18f, 1.18f, travelX = 0.045f, rollDegrees = 1.2f, arcAmount = 1f)
@@ -364,7 +369,7 @@ object StillImageVideoExporter {
     private fun drawFrame(canvas: Canvas, paint: Paint, source: Bitmap, frame: Int, total: Int, preset: String) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
-        val p = smooth(raw)
+        val p = if (cameraMove(preset).rapid) raw * raw * raw * (raw * (raw * 6f - 15f) + 10f) else smooth(raw)
         val move = cameraMove(preset)
         val zoom = move.zoomStart + (move.zoomEnd - move.zoomStart) * p
         val wave = kotlin.math.sin(raw * Math.PI).toFloat()
@@ -379,7 +384,7 @@ object StillImageVideoExporter {
         val top = (HEIGHT - h) / 2f + driftY
 
         canvas.save()
-        val roll = move.rollDegrees * wave
+        val roll = move.rollDegrees * wave + move.continuousRollDegrees * raw
         canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
         canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), paint)
         canvas.restore()
