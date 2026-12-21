@@ -1,6 +1,7 @@
 package com.cinemaker.ai
 
 import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +42,11 @@ fun CineMakerHome() {
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var preset by remember { mutableStateOf("Epic Shot") }
-    var notice by remember { mutableStateOf("برای شروع، عکس و صدای موردنظر را انتخاب کن.") }
+    var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
+    var isRendering by remember { mutableStateOf(false) }
+    var resultUri by remember { mutableStateOf<Uri?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         imageUri = it
@@ -105,11 +112,45 @@ fun CineMakerHome() {
                     }
                 }
                 Button(
-                    onClick = { notice = "رسانه‌ها آماده‌اند؛ موتور رندر ویدئوی MP4 هنوز به این نسخه متصل نشده است." },
+                    enabled = imageUri != null && !isRendering,
+                    onClick = {
+                        val selectedImage = imageUri
+                        if (selectedImage != null) {
+                            isRendering = true
+                            resultUri = null
+                            notice = "در حال ساخت ویدئوی MP4 روی گوشی…"
+                            scope.launch {
+                                try {
+                                    resultUri = StillImageVideoExporter.export(context, selectedImage)
+                                    notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
+                                } catch (error: Exception) {
+                                    notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                } finally {
+                                    isRendering = false
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(16.dp)
-                ) { Text("ساخت ویدئو", style = MaterialTheme.typography.titleMedium) }
+                ) {
+                    if (isRendering) CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp), strokeWidth = 2.dp
+                    ) else Text("ساخت ویدئوی MP4", style = MaterialTheme.typography.titleMedium)
+                }
                 Text(notice, color = Gold)
+                resultUri?.let { uri ->
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "video/mp4")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("پخش ویدئوی ساخته‌شده") }
+                }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Panel),
                     shape = RoundedCornerShape(22.dp)
