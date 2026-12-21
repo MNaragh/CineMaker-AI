@@ -177,6 +177,32 @@ fun CineMakerHome() {
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("تبلیغات", style = MaterialTheme.typography.titleLarge, color = Gold, modifier = Modifier.weight(1f))
+                            Text("🔒 قفل موقت", color = Gold, style = MaterialTheme.typography.labelMedium)
+                        }
+                        Text(
+                            "بخش ثبت و انتشار تبلیغات در نسخه فعلی غیرفعال است. پس از آماده‌سازی پرداخت درون‌برنامه‌ای و فعال‌سازی توسط مدیر در دسترس قرار می‌گیرد.",
+                            color = Color.LightGray,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        OutlinedButton(
+                            onClick = { },
+                            enabled = false,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("به‌زودی فعال می‌شود")
+                        }
+                    }
+                }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("درباره سازنده", style = MaterialTheme.typography.titleLarge, color = Gold)
