@@ -29,7 +29,8 @@ object StillImageVideoExporter {
     private const val FPS = 30
     private const val VIDEO_MIME = "video/avc"
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+        onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
         val sceneUris = (listOf(source) + environmentSources).distinct().take(6)
@@ -39,6 +40,7 @@ object StillImageVideoExporter {
         try {
             sceneUris.forEachIndexed { index, imageUri ->
                 bitmaps += decodeSceneBitmap(context, imageUri, index + 1)
+                onProgress(5 + ((index + 1) * 10 / sceneUris.size))
             }
             if (environmentVideoSource != null && bitmaps.size < 10) {
                 bitmaps += extractEnvironmentFrames(context, environmentVideoSource, 10 - bitmaps.size)
@@ -49,7 +51,7 @@ object StillImageVideoExporter {
             // Depth maps are used by the MP4 renderer for subtle mesh parallax, not just preview.
             val estimator = DepthAnythingEstimator(context)
             try {
-                bitmaps.forEach { sourceBitmap ->
+                bitmaps.forEachIndexed { index, sourceBitmap ->
                     val maxSide = maxOf(sourceBitmap.width, sourceBitmap.height)
                     val scale = minOf(1f, 512f / maxSide.toFloat())
                     val probe = if (scale < 1f) {
@@ -65,6 +67,7 @@ object StillImageVideoExporter {
                         val compact = Bitmap.createScaledBitmap(estimated, 256, 256, true)
                         if (compact !== estimated) estimated.recycle()
                         depthMaps += compact
+                        onProgress(15 + ((index + 1) * 20 / bitmaps.size))
                     } finally {
                         if (probe !== sourceBitmap && !probe.isRecycled) probe.recycle()
                     }
@@ -93,9 +96,12 @@ object StillImageVideoExporter {
             if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset)
+                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset) { encoded ->
+                    onProgress(35 + (encoded * 63 / 100))
+                }
             }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            onProgress(100)
             uri
         } catch (error: Throwable) {
             resolver.delete(uri, null, null)
@@ -333,7 +339,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String) {
+    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, onProgress: (Int) -> Unit) {
         val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -386,6 +392,9 @@ object StillImageVideoExporter {
                             input.put(toNv12(frameBitmap))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
+                            if (frame % 6 == 0 || frame == total) {
+                                onProgress((frame * 100) / total)
+                            }
                         }
                     } else if (!inputEnded) {
                         val index = encoder.dequeueInputBuffer(10_000)
@@ -490,12 +499,25 @@ object StillImageVideoExporter {
         val grid = 32
         val pixels = IntArray(depthMap.width * depthMap.height)
         depthMap.getPixels(pixels, 0, depthMap.width, 0, 0, depthMap.width, depthMap.height)
-        val raw = FloatArray((grid + 1) * (grid + 1)) { index ->
+        val sampled = FloatArray((grid + 1) * (grid + 1)) { index ->
             val x = index % (grid + 1)
             val y = index / (grid + 1)
             val px = (x.toFloat() / grid * (depthMap.width - 1)).toInt().coerceIn(0, depthMap.width - 1)
             val py = (y.toFloat() / grid * (depthMap.height - 1)).toInt().coerceIn(0, depthMap.height - 1)
             ((pixels[py * depthMap.width + px] ushr 24) and 0xFF) / 255f
+        }
+        // Robustly stretch the useful depth range while ignoring a few extreme pixels.
+        // This makes subtle depth maps more usable without allowing outliers to dominate.
+        val sorted = sampled.copyOf().apply { sort() }
+        val low = sorted[(sorted.lastIndex * 0.05f).toInt()]
+        val high = sorted[(sorted.lastIndex * 0.95f).toInt()]
+        val range = high - low
+        val raw = if (range < 0.035f) {
+            FloatArray(sampled.size) { 0.5f }
+        } else {
+            FloatArray(sampled.size) { index ->
+                ((sampled[index] - low) / range).coerceIn(0f, 1f)
+            }
         }
         // Edge-aware 3x3 smoothing suppresses isolated depth spikes while avoiding
         // the heavy cross-edge blur of a plain Gaussian filter. Keeping foreground /
