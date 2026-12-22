@@ -50,11 +50,14 @@ internal object DepthSceneMeshBuilder {
             val offset = i * 3
             // Keep the source image's physical proportions in the 3D plane.
             // Portrait images use a narrow X span; landscape images expand X.
-            val planeHeight = worldHeight
-            val planeWidth = if (sourceAspectRatio <= 1f) worldHeight * sourceAspectRatio else worldHeight
-            val landscapeHeight = if (sourceAspectRatio <= 1f) worldHeight else worldHeight / sourceAspectRatio
-            positions[offset] = (x.toFloat() / (columns - 1) * 2f - 1f) * planeWidth
-            positions[offset + 1] = (1f - y.toFloat() / (rows - 1) * 2f) * landscapeHeight
+            // worldHeight is the FULL image height, not its half-extent. Using it
+            // directly as the coordinate radius doubled the scene and cropped portrait
+            // subjects with the current 48-degree perspective camera.
+            val halfHeight = worldHeight * 0.5f
+            val halfWidth = if (sourceAspectRatio <= 1f) halfHeight * sourceAspectRatio else halfHeight
+            val halfLandscapeHeight = if (sourceAspectRatio <= 1f) halfHeight else halfHeight / sourceAspectRatio
+            positions[offset] = (x.toFloat() / (columns - 1) * 2f - 1f) * halfWidth
+            positions[offset + 1] = (1f - y.toFloat() / (rows - 1) * 2f) * halfLandscapeHeight
             positions[offset + 2] = (normalizedDepth - 0.5f) * depthScale
             val uvOffset = i * 2
             textureCoordinates[uvOffset] = x.toFloat() / (columns - 1)
