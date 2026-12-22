@@ -10,6 +10,7 @@ android {
         applicationId = "com.cinemaker.ai"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 9
         versionName = "0.9.0"
     }
@@ -49,4 +50,6 @@ dependencies {
     implementation("com.google.mediapipe:tasks-vision:0.10.21")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }
