@@ -449,7 +449,7 @@ fun CineMakerHome() {
                                 )
                             ) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("$label\${if (selected) "  •  انتخاب‌شده" else ""}",
+                                    Text("$label${if (selected) "  •  انتخاب‌شده" else ""}",
                                         color = Color(0xFF1D2940), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                     Text(description, color = Color(0xFF526277), style = MaterialTheme.typography.bodySmall)
                                 }
