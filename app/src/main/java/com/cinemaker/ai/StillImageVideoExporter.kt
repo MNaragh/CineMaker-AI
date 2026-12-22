@@ -434,6 +434,11 @@ object StillImageVideoExporter {
                 val canvas = Canvas(frameBitmap)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         paint.colorFilter = CINEMATIC_COLOR_FILTER
+                // Reuse frame conversion and mesh buffers across all encoded frames.
+                // This avoids allocating several megabytes per frame on mid-range phones.
+                val framePixels = IntArray(WIDTH * HEIGHT)
+                val yuvBuffer = ByteArray(WIDTH * HEIGHT * 3 / 2)
+                val meshVertices = FloatArray(33 * 33 * 2)
                 val depthFields = depthMaps.map { buildDepthGrid(it) }
                 // Scale parallax conservatively per scene. Flat/uncertain depth maps receive
                 // less displacement, reducing the chance of face and object deformation.
@@ -451,8 +456,8 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity)
-                            input.put(toNv12(frameBitmap))
+                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, meshVertices)
+                            input.put(toNv12(frameBitmap, framePixels, yuvBuffer))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
                             if (frame % 6 == 0 || frame == total) {
@@ -606,7 +611,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float, meshVertices: FloatArray) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val scenePosition = raw * sources.size
@@ -618,7 +623,7 @@ object StillImageVideoExporter {
 
         fun drawLayer(sourceIndex: Int, layerLocal: Float, alpha: Int) {
             val source = sources[sourceIndex]
-            val layerPaint = Paint(paint).apply { this.alpha = alpha }
+            paint.alpha = alpha
             // Each incoming shot starts at its own opening camera position during the
             // cross-fade, rather than inheriting the outgoing shot's late-stage zoom.
             val layerProgress = if (move.rapid) {
@@ -649,7 +654,7 @@ object StillImageVideoExporter {
                 // A 32x32 textured mesh bends each depth band by a small, depth-dependent
                 // amount. This creates real image-space parallax in the encoded MP4.
                 val mesh = 32
-                val vertices = FloatArray((mesh + 1) * (mesh + 1) * 2)
+                val vertices = meshVertices
                 for (row in 0..mesh) {
                     val fy = row.toFloat() / mesh
                     for (col in 0..mesh) {
@@ -668,10 +673,11 @@ object StillImageVideoExporter {
                         vertices[index * 2 + 1] = top + fy * h + parallaxY + radialY
                     }
                 }
-                canvas.drawBitmapMesh(source, mesh, mesh, vertices, 0, null, 0, layerPaint)
+                canvas.drawBitmapMesh(source, mesh, mesh, vertices, 0, null, 0, paint)
             } else {
-                canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), layerPaint)
+                canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), paint)
             }
+            paint.alpha = 255
             canvas.restore()
         }
 
@@ -695,12 +701,10 @@ object StillImageVideoExporter {
         canvas.drawText(signature, textX, baseline, SIGNATURE_TEXT_PAINT)
     }
 
-    private fun toNv12(bitmap: Bitmap): ByteArray {
+    private fun toNv12(bitmap: Bitmap, pixels: IntArray, bytes: ByteArray): ByteArray {
         val width = bitmap.width
         val height = bitmap.height
-        val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val bytes = ByteArray(width * height * 3 / 2)
         var yPos = 0
         var uvPos = width * height
         for (row in 0 until height) for (col in 0 until width) {
