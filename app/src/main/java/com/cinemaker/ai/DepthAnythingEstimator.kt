@@ -76,15 +76,19 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
                 val cropTop = (offsetY * outputScale).toInt().coerceIn(0, OUTPUT_SIZE - 1)
                 val cropWidth = (fittedWidth * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropLeft)
                 val cropHeight = (fittedHeight * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropTop)
-                val contentDepth = Bitmap.createBitmap(depth, cropLeft, cropTop, cropWidth, cropHeight)
-                val rotated = Bitmap.createBitmap(
-                    contentDepth, 0, 0, contentDepth.width, contentDepth.height,
+                // The exported model tensor uses transposed spatial axes; rotate the
+                // complete map first, then crop the letterbox in upright image coordinates.
+                val rotatedFull = Bitmap.createBitmap(
+                    depth, 0, 0, depth.width, depth.height,
                     Matrix().apply { postRotate(90f) }, false
                 )
-                val scaled = Bitmap.createScaledBitmap(rotated, source.width, source.height, true)
-                if (depth !== contentDepth) depth.recycle()
-                if (contentDepth !== rotated) contentDepth.recycle()
-                if (rotated !== scaled) rotated.recycle()
+                val contentDepth = Bitmap.createBitmap(
+                    rotatedFull, cropLeft, cropTop, cropWidth, cropHeight
+                )
+                val scaled = Bitmap.createScaledBitmap(contentDepth, source.width, source.height, true)
+                if (depth !== rotatedFull) depth.recycle()
+                if (rotatedFull !== contentDepth) rotatedFull.recycle()
+                if (contentDepth !== scaled) contentDepth.recycle()
                 scaled
             } finally {
                 result.close()
