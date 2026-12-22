@@ -165,10 +165,10 @@ class EglOffscreenRenderer(
 
         if (textured) {
             if (texturedProgram == 0) {
-            try { initializeTexturedProgram() } catch (failure: Throwable) {
-                throw CineMakerActionException(CineMakerErrorCode.EGL_SHADER, "Textured shader initialization failed.", failure)
+                try { initializeTexturedProgram() } catch (failure: Throwable) {
+                    throw CineMakerActionException(CineMakerErrorCode.EGL_SHADER, "Textured shader initialization failed.", failure)
+                }
             }
-        }
             if (textureId == 0) {
                 val ids = IntArray(1)
                 GLES20.glGenTextures(1, ids, 0)
@@ -243,8 +243,12 @@ class EglOffscreenRenderer(
         GLES20.glUseProgram(0)
 
         checkGl("draw volumetric mesh")
-        checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs),
-            "eglPresentationTimeANDROID")
+        try {
+            checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs),
+                "eglPresentationTimeANDROID")
+        } catch (failure: Throwable) {
+            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "Volumetric EGL presentation timestamp failed.", failure)
+        }
         try { checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers") } catch (failure: Throwable) {
             throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL buffer presentation failed.", failure)
         }
