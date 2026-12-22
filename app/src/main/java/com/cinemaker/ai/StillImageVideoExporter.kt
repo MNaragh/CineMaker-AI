@@ -64,48 +64,85 @@ object StillImageVideoExporter {
         color = android.graphics.Color.argb(105, 0, 0, 0)
     }
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, onProgress: (Int) -> Unit = {}, subjectOverEnvironment: Boolean = false): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
-        val sceneUris = (listOf(source) + environmentSources).distinct().take(6)
+        val sceneUris = if (subjectOverEnvironment) environmentSources.distinct().take(5) else (listOf(source) + environmentSources).distinct().take(6)
         require(sceneUris.size <= 6) { "حداکثر ۶ عکس برای هر صحنه مجاز است." }
+        if (subjectOverEnvironment) {
+            require(environmentSources.isNotEmpty() || environmentVideoSource != null) {
+                "برای قرار دادن سوژه در محیط، حداقل یک عکس یا ویدئوی محیط انتخاب کن."
+            }
+        }
         val bitmaps = mutableListOf<Bitmap>()
         val depthMaps = mutableListOf<Bitmap>()
         try {
-            sceneUris.forEachIndexed { index, imageUri ->
-                bitmaps += decodeSceneBitmap(context, imageUri, index + 1)
-                onProgress(5 + ((index + 1) * 10 / sceneUris.size))
-            }
-            if (environmentVideoSource != null && bitmaps.size < 10) {
-                bitmaps += extractEnvironmentFrames(context, environmentVideoSource, 10 - bitmaps.size)
-            }
-            require(bitmaps.isNotEmpty()) { "برای ساخت ویدئو هیچ تصویر قابل استفاده‌ای وجود ندارد." }
-
-            // Separate a prominent person from the background when present.
-            // This is fully offline and gracefully falls back to the untouched image
-            // if the model cannot run or no confident person mask is found.
-            try {
-                SubjectSegmentationEnhancer(context).use { enhancer ->
-                    bitmaps.forEachIndexed { index, original ->
-                        try {
-                            val enhanced = enhancer.enhance(original)
-                            if (enhanced !== original) {
-                                bitmaps[index] = enhanced
-                                if (!original.isRecycled) original.recycle()
-                            }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            // Keep the original frame; segmentation is an enhancement, not a hard dependency.
-                        }
-                        onProgress(15 + ((index + 1) * 10 / bitmaps.size))
+            if (subjectOverEnvironment) {
+                val subjectPhoto = decodeSceneBitmap(context, source, 1)
+                var cutout: Bitmap? = null
+                try {
+                    SubjectSegmentationEnhancer(context).use { enhancer ->
+                        cutout = enhancer.extractForeground(subjectPhoto)
                     }
+                    val foreground = cutout
+                        ?: throw IllegalArgumentException("سوژه انسانی در عکس اصلی با اطمینان کافی تشخیص داده نشد؛ عکس واضح‌تر و با پس‌زمینه ساده‌تر انتخاب کن.")
+                    val backgrounds = mutableListOf<Bitmap>()
+                    try {
+                        sceneUris.forEachIndexed { index, imageUri ->
+                            backgrounds += decodeSceneBitmap(context, imageUri, index + 1)
+                        }
+                        if (environmentVideoSource != null && backgrounds.size < 10) {
+                            backgrounds += extractEnvironmentFrames(context, environmentVideoSource, 10 - backgrounds.size)
+                        }
+                        require(backgrounds.isNotEmpty()) { "هیچ تصویر محیطی قابل استفاده‌ای پیدا نشد." }
+                        backgrounds.forEachIndexed { index, background ->
+                            bitmaps += composeSubjectOverEnvironment(background, foreground)
+                            if (!background.isRecycled) background.recycle()
+                            onProgress(15 + ((index + 1) * 10 / backgrounds.size))
+                        }
+                    } catch (error: Throwable) {
+                        backgrounds.forEach { if (!it.isRecycled) it.recycle() }
+                        throw error
+                    }
+                } finally {
+                    if (!subjectPhoto.isRecycled) subjectPhoto.recycle()
+                    cutout?.let { if (!it.isRecycled) it.recycle() }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                onProgress(25)
+            } else {
+                sceneUris.forEachIndexed { index, imageUri ->
+                    bitmaps += decodeSceneBitmap(context, imageUri, index + 1)
+                    onProgress(5 + ((index + 1) * 10 / sceneUris.size))
+                }
+                if (environmentVideoSource != null && bitmaps.size < 10) {
+                    bitmaps += extractEnvironmentFrames(context, environmentVideoSource, 10 - bitmaps.size)
+                }
+                require(bitmaps.isNotEmpty()) { "برای ساخت ویدئو هیچ تصویر قابل استفاده‌ای وجود ندارد." }
+
+                // Separate a prominent person from the background when present.
+                // This is fully offline and gracefully falls back to the untouched image.
+                try {
+                    SubjectSegmentationEnhancer(context).use { enhancer ->
+                        bitmaps.forEachIndexed { index, original ->
+                            try {
+                                val enhanced = enhancer.enhance(original)
+                                if (enhanced !== original) {
+                                    bitmaps[index] = enhanced
+                                    if (!original.isRecycled) original.recycle()
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // Keep the original frame; segmentation is an enhancement, not a hard dependency.
+                            }
+                            onProgress(15 + ((index + 1) * 10 / bitmaps.size))
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    onProgress(25)
+                }
             }
 
             // Depth estimation is an enhancement, not a hard dependency for MP4 export.
@@ -186,6 +223,51 @@ object StillImageVideoExporter {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             depthMaps.forEach { if (!it.isRecycled) it.recycle() }
             tempAac?.delete()
+        }
+    }
+
+    /**
+     * Places an extracted transparent subject over a separately selected environment.
+     * The subject remains a still cutout; depth-aware camera motion later animates the
+     * composite. This is not independent body animation or full 3D reconstruction.
+     */
+    private fun composeSubjectOverEnvironment(background: Bitmap, subject: Bitmap): Bitmap {
+        val pixels = IntArray(subject.width * subject.height)
+        subject.getPixels(pixels, 0, subject.width, 0, 0, subject.width, subject.height)
+        var left = subject.width
+        var top = subject.height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until subject.height) for (x in 0 until subject.width) {
+            if ((pixels[y * subject.width + x] ushr 24) > 24) {
+                if (x < left) left = x
+                if (x > right) right = x
+                if (y < top) top = y
+                if (y > bottom) bottom = y
+            }
+        }
+        require(right > left && bottom > top) { "مرز سوژه قابل تشخیص نیست." }
+        val crop = android.graphics.Rect(left, top, right + 1, bottom + 1)
+        val maxWidth = background.width * 0.72f
+        val maxHeight = background.height * 0.82f
+        val scale = minOf(maxWidth / crop.width(), maxHeight / crop.height())
+        val drawWidth = crop.width() * scale
+        val drawHeight = crop.height() * scale
+        val centerX = background.width / 2f
+        val bottomY = background.height * 0.94f
+        val destination = android.graphics.RectF(
+            centerX - drawWidth / 2f, bottomY - drawHeight,
+            centerX + drawWidth / 2f, bottomY
+        )
+        val output = Bitmap.createBitmap(background.width, background.height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(output)
+            canvas.drawBitmap(background, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.drawBitmap(subject, crop, destination, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            return output
+        } catch (error: Throwable) {
+            if (!output.isRecycled) output.recycle()
+            throw error
         }
     }
 
