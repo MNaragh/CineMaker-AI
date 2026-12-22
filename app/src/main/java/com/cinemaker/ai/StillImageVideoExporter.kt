@@ -758,6 +758,8 @@ object StillImageVideoExporter {
                 var frame = 0
                 var videoSamples = 0
                 var firstFrameRenderError: RuntimeException? = null
+                // Latch the safe renderer after a failure; alternating renderers can flash.
+                var emergencyRendererLatched = false
                 var inputEnded = false
                 var outputEnded = false
                 while (!outputEnded) {
@@ -766,13 +768,16 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            try {
-                                drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
-                            } catch (renderError: RuntimeException) {
-                                // Recover without abruptly switching shots: emergency rendering
-                                // uses the same scene timing and transition as the normal renderer.
-                                if (firstFrameRenderError == null) firstFrameRenderError = renderError
+                            if (emergencyRendererLatched) {
                                 drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
+                            } else {
+                                try {
+                                    drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
+                                } catch (renderError: RuntimeException) {
+                                    if (firstFrameRenderError == null) firstFrameRenderError = renderError
+                                    emergencyRendererLatched = true
+                                    drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
+                                }
                             }
                             // Fade-to-black intentionally makes the first/last frames black.
                             // Validate representative visible portions, not transition endpoints.
