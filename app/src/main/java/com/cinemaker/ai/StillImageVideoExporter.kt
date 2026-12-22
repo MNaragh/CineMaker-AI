@@ -955,6 +955,17 @@ object StillImageVideoExporter {
         val actorLeft = centerX - subject.width * fit / 2f
         val actorTop = bottomY - subject.height * fit
         val transform = cameraScale * zoom
+        val destination = android.graphics.RectF(
+            cameraLeft + actorLeft * transform,
+            cameraTop + actorTop * transform,
+            cameraLeft + (actorLeft + subject.width * fit) * transform,
+            cameraTop + (actorTop + subject.height * fit) * transform
+        )
+        if (actor.rig.joints.isEmpty()) {
+            paint.alpha = alpha
+            canvas.drawBitmap(subject, null, destination, paint)
+            return
+        }
 
         val targetJoints = if (actor.constraints.isSafeToPlan) {
             ActorMotionPlanner.poseAt(
