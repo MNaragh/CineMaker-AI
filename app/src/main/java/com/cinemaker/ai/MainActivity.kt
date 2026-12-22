@@ -140,8 +140,8 @@ fun CineMakerHome() {
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(label, Modifier.padding(vertical = 13.dp, horizontal = 8.dp),
-                                color = if (selected) Gold else Color.LightGray,
-                                textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+                                color = if (selected) Color(0xFF176B70) else Color(0xFF334155),
+                                textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
                         }
                     }
                 }
@@ -154,7 +154,7 @@ fun CineMakerHome() {
                         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("پروژه جدید", style = MaterialTheme.typography.titleLarge)
-                                Text("رسانه‌های پروژه را انتخاب کن", color = Color.LightGray)
+                                Text("رسانه‌های پروژه را انتخاب کن", color = Color(0xFF526277))
                                 Text("در خروجی، اگر سوژه انسانی به‌خوبی تشخیص داده شود، جداسازی خودکار سوژه و نرم‌کردن پس‌زمینه نیز به‌صورت آفلاین انجام می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (imageUri == null) "＋ انتخاب عکس" else "✓ عکس انتخاب شد")
@@ -222,19 +222,19 @@ fun CineMakerHome() {
                                     actorRig?.let { rig ->
                                         Text(
                                             if (rig.isReadyForArticulation) "ریگ هندسی اولیه آماده است؛ ${rig.bones.count { it.usable }} قطعهٔ مفصلی قابل‌اعتماد شناسایی شد." else "ریگ هندسی هنوز برای حرکت ایمن آماده نیست؛ نقاط مفصلی بیشتری باید با اطمینان تشخیص داده شوند.",
-                                            color = if (rig.isReadyForArticulation) Gold else Color.LightGray,
+                                            color = if (rig.isReadyForArticulation) Gold else Color(0xFF526277),
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                         Text(
                                             "نسبت‌های تصویری: عرض شانه ${"%.2f".format(rig.shoulderWidth)} | تنه ${"%.2f".format(rig.torsoLength)} | پای چپ ${"%.2f".format(rig.leftLegLength)} | پای راست ${"%.2f".format(rig.rightLegLength)}",
-                                            color = Color.LightGray,
+                                            color = Color(0xFF526277),
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                         motionConstraints?.let { limits ->
                                             Text(
                                                 if (limits.isSafeToPlan) "محدودیت‌های هندسی حرکت محاسبه شد: ${limits.joints.count { it.enabled }} مفصل و ${limits.bones.count { it.enabled }} قطعهٔ اندامی قابل استفاده‌اند. این مرحله هنوز حرکت پیکسلی تولید نمی‌کند."
                                                 else (limits.disabledReason ?: "اطلاعات بدن برای برنامه‌ریزی حرکت کافی نیست."),
-                                                color = if (limits.isSafeToPlan) Gold else Color.LightGray,
+                                                color = if (limits.isSafeToPlan) Gold else Color(0xFF526277),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                         }
@@ -242,7 +242,7 @@ fun CineMakerHome() {
                                             Text("انتخاب حرکت بدن برای خروجی MP4", color = Gold, style = MaterialTheme.typography.titleSmall)
                                             Text(
                                                 "این انتخاب در حالت «قرار دادن سوژه در محیط» روی لایهٔ سوژه اعمال می‌شود؛ پیش‌نمایش زیر فقط مسیر اسکلت را نشان می‌دهد.",
-                                                color = Color.LightGray,
+                                                color = Color(0xFF526277),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -257,12 +257,13 @@ fun CineMakerHome() {
                                                         modifier = Modifier.weight(1f),
                                                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                                                         colors = ButtonDefaults.outlinedButtonColors(
-                                                            contentColor = if (motionStyle == style) Gold else Color.LightGray
+                                                            contentColor = if (motionStyle == style) Color(0xFF176B70) else Color(0xFF334155),
+                                                            containerColor = if (motionStyle == style) Color(0xFFDCEFED) else Color.White
                                                         )
                                                     ) { Text(label, style = MaterialTheme.typography.labelSmall) }
                                                 }
                                             }
-                                            Text("فاز حرکت: ${(motionPreviewProgress * 100).toInt()}٪", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                            Text("فاز حرکت: ${(motionPreviewProgress * 100).toInt()}٪", color = Color(0xFF526277), style = MaterialTheme.typography.bodySmall)
                                             Slider(value = motionPreviewProgress, onValueChange = { motionPreviewProgress = it })
                                             val plannedPose = ActorMotionPlanner.poseAt(
                                                 rig, limits, motionStyle, motionPreviewProgress
@@ -277,7 +278,7 @@ fun CineMakerHome() {
                                             }
                                             Text(
                                                 plannedPose.warning ?: "مسیر مفصلی آماده است.",
-                                                color = Color.LightGray,
+                                                color = Color(0xFF526277),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                         }
@@ -289,7 +290,7 @@ fun CineMakerHome() {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("قرار دادن سوژهٔ عکس اصلی در محیط", color = Gold, style = MaterialTheme.typography.titleSmall)
-                                        Text("عکس اول = شخص؛ عکس‌ها و ویدئوی محیط = پس‌زمینه‌های جداگانه", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                        Text("عکس اول = شخص؛ عکس‌ها و ویدئوی محیط = پس‌زمینه‌های جداگانه", color = Color(0xFF526277), style = MaterialTheme.typography.bodySmall)
                                     }
                                     Switch(
                                         checked = useSubjectAsActor,
@@ -387,16 +388,16 @@ fun CineMakerHome() {
                                 modifier = Modifier.fillMaxWidth().height(300.dp)
                             )
                             Text("این پیش‌نمایش و خروجی MP4 از نقشه عمق و پارالاکس 2.5D استفاده می‌کنند. این روش حرکت لایه‌ای و اختلاف عمق را شبیه‌سازی می‌کند، اما هندسه کامل سه‌بعدی یا بخش‌های پنهان تصویر را بازسازی نمی‌کند.",
-                                color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                color = Color(0xFF526277), style = MaterialTheme.typography.bodySmall)
                         }
 
                         Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
                         listOf("Auto · Smart Director", "Indoor · Dolly In", "Indoor · Lateral Reveal", "Indoor · Soft Arc", "Indoor · Crane Rise", "Outdoor · Push Through", "Outdoor · Aerial Rise", "Outdoor · Tracking Shot", "Outdoor · Epic Pullback", "Dynamic · Vertical Chase", "Dynamic · Spiral Rise", "Dynamic · Rapid Orbit Chase", "Dynamic · Corkscrew", "Dynamic · Jib Reveal", "Dynamic · Snap Zoom", "Dynamic · Roll & Rise", "Dynamic · Speed Ramp", "Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out", "Cinematic Push-In", "Cinematic · S-Curve", "Cinematic · Parallax Sweep", "Cinematic · Orbit Arc", "Cinematic · Dolly Zoom", "Reverse Dolly", "Diagonal Reveal", "Handheld Drift", "Whip Pan").forEach { item ->
                             val selected = preset == item
-                            Surface(onClick = { preset = item }, color = if (selected) Color(0xFF3B3021) else Panel,
+                            Surface(onClick = { preset = item }, color = if (selected) Color(0xFF247F83) else Color.White,
                                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                 Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item, Modifier.weight(1f), color = if (selected) Gold else Color.White)
+                                    Text(item, Modifier.weight(1f), color = if (selected) Color.White else Color(0xFF243247), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                                     if (selected) Text("انتخاب‌شده", color = Gold)
                                 }
                             }
@@ -413,7 +414,8 @@ fun CineMakerHome() {
                                     Text(
                                         label,
                                         Modifier.padding(horizontal = 8.dp, vertical = 13.dp),
-                                        color = if (transitionStyle == value) Gold else Color.White,
+                                        color = if (transitionStyle == value) Color.White else Color(0xFF243247),
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                         style = MaterialTheme.typography.labelSmall,
                                         textAlign = TextAlign.Center
                                     )
@@ -443,7 +445,8 @@ fun CineMakerHome() {
                                     color = if (durationSeconds == seconds) Color(0xFF3B3021) else Panel,
                                     shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
                                     Text("$seconds ثانیه", Modifier.padding(vertical = 12.dp),
-                                        color = if (durationSeconds == seconds) Gold else Color.White,
+                                        color = if (durationSeconds == seconds) Color.White else Color(0xFF243247),
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                         style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
                                 }
                             }
@@ -520,7 +523,7 @@ fun CineMakerHome() {
                                     Text("🔒 قفل موقت", color = Gold, style = MaterialTheme.typography.labelMedium)
                                 }
                                 Text("بخش ثبت و انتشار تبلیغات در نسخه فعلی غیرفعال است. پس از آماده‌سازی پرداخت درون‌برنامه‌ای و فعال‌سازی توسط مدیر در دسترس قرار می‌گیرد.",
-                                    color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+                                    color = Color(0xFF526277), style = MaterialTheme.typography.bodyMedium)
                                 OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
                                     Text("به‌زودی فعال می‌شود")
                                 }
@@ -545,7 +548,7 @@ fun CineMakerHome() {
                                 Text("ارتباط: Majidnaraghi1399@gmail.com", color = Gold)
                             }
                         }
-                        Text("طراحی و توسعه: Majid Naraghizadeh", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                        Text("طراحی و توسعه: Majid Naraghizadeh", color = Color(0xFF526277), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
