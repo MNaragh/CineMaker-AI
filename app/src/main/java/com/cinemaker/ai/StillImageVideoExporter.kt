@@ -63,7 +63,7 @@ object StillImageVideoExporter {
         color = android.graphics.Color.argb(105, 0, 0, 0)
     }
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
@@ -152,7 +152,7 @@ object StillImageVideoExporter {
             if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset) { encoded ->
+                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f)) { encoded ->
                     onProgress(40 + (encoded * 58 / 100))
                 }
             }
@@ -395,7 +395,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, onProgress: (Int) -> Unit) {
+    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, onProgress: (Int) -> Unit) {
         val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -451,7 +451,7 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset)
+                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity)
                             input.put(toNv12(frameBitmap))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
@@ -606,7 +606,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val scenePosition = raw * sources.size
@@ -618,14 +618,14 @@ object StillImageVideoExporter {
 
         fun drawLayer(source: Bitmap, alpha: Int) {
             val layerPaint = Paint(paint).apply { this.alpha = alpha }
-            val zoom = move.zoomStart + (move.zoomEnd - move.zoomStart) * p
+            val zoom = 1f + (move.zoomStart - 1f + (move.zoomEnd - move.zoomStart) * p) * motionIntensity
             val wave = kotlin.math.sin(local * Math.PI).toFloat()
             val arc = if (move.arcAmount != 0f) kotlin.math.sin(local * Math.PI * 2.0).toFloat() else 0f
             val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
             val w = source.width * base * zoom
             val h = source.height * base * zoom
-            val requestedX = move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f
-            val requestedY = -move.travelY * HEIGHT * (p - 0.5f) * 2f
+            val requestedX = (move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f) * motionIntensity
+            val requestedY = -move.travelY * HEIGHT * (p - 0.5f) * 2f * motionIntensity
             // Keep every camera move inside the image crop so no black edges flash into the MP4.
             val safeX = ((w - WIDTH) / 2f - 6f).coerceAtLeast(0f)
             val safeY = ((h - HEIGHT) / 2f - 6f).coerceAtLeast(0f)
@@ -634,7 +634,7 @@ object StillImageVideoExporter {
             val left = (WIDTH - w) / 2f + driftX
             val top = (HEIGHT - h) / 2f + driftY
             canvas.save()
-            val roll = move.rollDegrees * wave + move.continuousRollDegrees * local
+            val roll = (move.rollDegrees * wave + move.continuousRollDegrees * local) * motionIntensity
             canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
 
             val sourceIndex = sources.indexOf(source)
