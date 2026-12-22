@@ -29,6 +29,17 @@ object StillImageVideoExporter {
     private const val FPS = 30
     private const val VIDEO_MIME = "video/avc"
 
+    // A restrained filmic grade: slightly richer contrast, softened saturation,
+    // and a subtle warm highlight bias without crushing the original image.
+    private val CINEMATIC_COLOR_FILTER = android.graphics.ColorMatrixColorFilter(
+        android.graphics.ColorMatrix(floatArrayOf(
+            1.075f, 0f, 0f, 0f, -7f,
+            0f, 1.035f, 0f, 0f, -5f,
+            0f, 0f, 0.965f, 0f, -2f,
+            0f, 0f, 0f, 1f, 0f
+        )).apply { setSaturation(0.94f) }
+    )
+
     suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
@@ -377,6 +388,7 @@ object StillImageVideoExporter {
                 frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(frameBitmap)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.colorFilter = CINEMATIC_COLOR_FILTER
                 val depthFields = depthMaps.map { buildDepthGrid(it) }
                 // Scale parallax conservatively per scene. Flat/uncertain depth maps receive
                 // less displacement, reducing the chance of face and object deformation.
@@ -611,6 +623,18 @@ object StillImageVideoExporter {
         if (transition > 0f && sceneIndex < sources.lastIndex) {
             drawLayer(sources[sceneIndex + 1], (transition * 255f).toInt().coerceIn(0, 255))
         }
+
+        // Soft edge vignette adds visual focus without hiding the subject or
+        // applying a heavy black letterbox to the portrait composition.
+        val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(
+                WIDTH / 2f, HEIGHT / 2f, maxOf(WIDTH, HEIGHT) * 0.76f,
+                intArrayOf(android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(118, 0, 0, 0)),
+                floatArrayOf(0.48f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), vignettePaint)
 
         // Permanent creator signature: rendered into every frame before H.264 encoding.
         val signature = "# c. Majid. Naraghizadeh"
