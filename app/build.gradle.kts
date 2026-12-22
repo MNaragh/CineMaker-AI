@@ -10,9 +10,9 @@ android {
         applicationId = "com.cinemaker.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6.0"
-        buildConfigField("String", "CINEMAKER_API_BASE_URL", "\"\")
+        versionCode = 7
+        versionName = "0.7.0"
+        buildConfigField("String", "CINEMAKER_API_BASE_URL", "\"\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
