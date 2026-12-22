@@ -7,7 +7,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import org.tensorflow.lite.Interpreter
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.ByteBufferExtractor
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 import java.io.Closeable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -26,14 +30,42 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
         private const val MODEL_FILE = "selfie_segmenter.tflite"
     }
 
-    private val interpreter: Interpreter
+    // MediaPipe Tasks registers the MediaPipe-specific Convolution2DTransposeBias
+    // operator used by the official selfie segmentation model. A bare TFLite
+    // Interpreter cannot load this model and fails during AllocateTensors().
+    private val imageSegmenter: ImageSegmenter
 
     init {
-        val modelBytes = context.assets.open(MODEL_FILE).use { it.readBytes() }
-        val modelBuffer = ByteBuffer.allocateDirect(modelBytes.size).order(ByteOrder.nativeOrder())
-        modelBuffer.put(modelBytes)
-        modelBuffer.rewind()
-        interpreter = Interpreter(modelBuffer, Interpreter.Options().setNumThreads(2))
+        val baseOptions = BaseOptions.builder().setModelAssetPath(MODEL_FILE).build()
+        val options = ImageSegmenter.ImageSegmenterOptions.builder()
+            .setBaseOptions(baseOptions)
+            .setRunningMode(RunningMode.IMAGE)
+            .setOutputCategoryMask(false)
+            .setOutputConfidenceMasks(true)
+            .build()
+        imageSegmenter = ImageSegmenter.createFromOptions(context, options)
+    }
+
+    private fun runMask(inputBitmap: Bitmap): FloatArray {
+        val mpImage = BitmapImageBuilder(inputBitmap).build()
+        val result = imageSegmenter.segment(mpImage)
+        val mask = result.confidenceMasks().orElseThrow {
+            IllegalStateException("مدل جداسازی سوژه ماسک اطمینان تولید نکرد.")
+        }.first()
+        val buffer = ByteBufferExtractor.extract(mask)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val maskWidth = mask.width
+        val maskHeight = mask.height
+        val values = FloatArray(INPUT * INPUT)
+        for (y in 0 until INPUT) {
+            val sourceY = (y * maskHeight / INPUT).coerceIn(0, maskHeight - 1)
+            for (x in 0 until INPUT) {
+                val sourceX = (x * maskWidth / INPUT).coerceIn(0, maskWidth - 1)
+                values[y * INPUT + x] = buffer.get(sourceY * maskWidth + sourceX)
+                    .coerceIn(0f, 1f)
+            }
+        }
+        return values
     }
 
     /**
@@ -65,25 +97,14 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
                 inputPaint
             )
 
-            val pixels = IntArray(INPUT * INPUT)
-            inputBitmap.getPixels(pixels, 0, INPUT, 0, 0, INPUT, INPUT)
-            val input = ByteBuffer.allocateDirect(INPUT * INPUT * 3 * 4).order(ByteOrder.nativeOrder())
-            for (pixel in pixels) {
-                input.putFloat(Color.red(pixel) / 255f)
-                input.putFloat(Color.green(pixel) / 255f)
-                input.putFloat(Color.blue(pixel) / 255f)
-            }
-            input.rewind()
-
-            val output = Array(1) { Array(INPUT) { Array(INPUT) { FloatArray(1) } } }
-            interpreter.run(input, output)
+            val maskValues = runMask(inputBitmap)
 
             val maskPixels = IntArray(INPUT * INPUT)
             var alphaSum = 0L
             var foregroundPixels = 0
             for (y in 0 until INPUT) {
                 for (x in 0 until INPUT) {
-                    val raw = output[0][y][x][0].coerceIn(0f, 1f)
+                    val raw = maskValues[y * INPUT + x].coerceIn(0f, 1f)
                     // Smooth threshold keeps antialiased hair/shoulder boundaries.
                     val t = ((raw - 0.28f) / 0.44f).coerceIn(0f, 1f)
                     val alpha = (t * t * (3f - 2f * t) * 255f).toInt().coerceIn(0, 255)
@@ -162,22 +183,12 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
                     (offsetX + fittedWidth).toFloat(), (offsetY + fittedHeight).toFloat()
                 ), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             }
-            val pixels = IntArray(INPUT * INPUT)
-            inputBitmap.getPixels(pixels, 0, INPUT, 0, 0, INPUT, INPUT)
-            val input = ByteBuffer.allocateDirect(INPUT * INPUT * 3 * 4).order(ByteOrder.nativeOrder())
-            for (pixel in pixels) {
-                input.putFloat(Color.red(pixel) / 255f)
-                input.putFloat(Color.green(pixel) / 255f)
-                input.putFloat(Color.blue(pixel) / 255f)
-            }
-            input.rewind()
-            val output = Array(1) { Array(INPUT) { Array(INPUT) { FloatArray(1) } } }
-            interpreter.run(input, output)
+            val maskValues = runMask(inputBitmap)
             val maskPixels = IntArray(INPUT * INPUT)
             var alphaSum = 0L
             var foregroundPixels = 0
             for (y in 0 until INPUT) for (x in 0 until INPUT) {
-                val raw = output[0][y][x][0].coerceIn(0f, 1f)
+                val raw = maskValues[y * INPUT + x].coerceIn(0f, 1f)
                 val t = ((raw - 0.28f) / 0.44f).coerceIn(0f, 1f)
                 val alpha = (t * t * (3f - 2f * t) * 255f).toInt().coerceIn(0, 255)
                 maskPixels[y * INPUT + x] = (alpha shl 24) or 0x00FFFFFF
@@ -223,6 +234,6 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
     }
 
     override fun close() {
-        interpreter.close()
+        imageSegmenter.close()
     }
 }
