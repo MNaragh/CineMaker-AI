@@ -34,4 +34,5 @@ dependencies {
     // MediaPipe Tasks bundles the custom op required by selfie_segmenter.tflite.
     implementation("com.google.mediapipe:tasks-vision:0.10.21")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }
