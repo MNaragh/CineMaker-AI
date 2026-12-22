@@ -32,9 +32,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val Ink = Color(0xFF101116)
-private val Panel = Color(0xFF1B1D25)
-private val Gold = Color(0xFFE0B66D)
+private val Ink = Color(0xFFF3F6FB)
+private val Panel = Color(0xFFFFFFFF)
+private val Gold = Color(0xFF247F83)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,9 +103,18 @@ fun CineMakerHome() {
         if (it != null) notice = "فایل صوتی انتخاب شد."
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Gold, secondary = Color(0xFFB88C50), background = Ink, surface = Panel,
-        onPrimary = Ink, onBackground = Color(0xFFF5F1EA), onSurface = Color(0xFFF5F1EA)
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = Gold,
+        onPrimary = Color.White,
+        secondary = Color(0xFF7866B2),
+        onSecondary = Color.White,
+        background = Ink,
+        surface = Panel,
+        onBackground = Color(0xFF1D2940),
+        onSurface = Color(0xFF1D2940),
+        surfaceVariant = Color(0xFFE9EFF6),
+        onSurfaceVariant = Color(0xFF64748B),
+        outline = Color(0xFFD5DFEA)
     )) {
         Surface(Modifier.fillMaxSize(), color = Ink) {
             Column(Modifier.fillMaxSize()) {
@@ -116,7 +125,7 @@ fun CineMakerHome() {
                     Column(Modifier.weight(1f)) {
                         Text("CINEMAKER", style = MaterialTheme.typography.labelLarge, color = Gold)
                         Text("AI STUDIO", style = MaterialTheme.typography.headlineMedium)
-                        Text(if (page == 0) "استودیوی ساخت ویدئو" else "تبلیغات و درباره سازنده", color = Color.LightGray)
+                        Text(if (page == 0) "استودیوی ساخت ویدئو" else "تبلیغات و درباره سازنده", color = Color(0xFF64748B))
                     }
                     Text("✦", color = Gold, style = MaterialTheme.typography.displaySmall)
                 }
@@ -127,7 +136,7 @@ fun CineMakerHome() {
                         Surface(
                             onClick = { page = index },
                             modifier = Modifier.weight(1f),
-                            color = if (selected) Color(0xFF3B3021) else Panel,
+                            color = if (selected) Color(0xFFDCEFED) else Panel,
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(label, Modifier.padding(vertical = 13.dp, horizontal = 8.dp),
