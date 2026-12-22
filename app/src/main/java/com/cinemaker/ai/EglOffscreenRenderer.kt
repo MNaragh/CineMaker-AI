@@ -48,6 +48,12 @@ class EglOffscreenRenderer(
     private var depthIndexBuffer: ShortBuffer? = null
     private var depthVertexCapacity = 0
     private var depthIndexCapacity = 0
+    // Reuse native direct buffers across volumetric frames. Allocating direct
+    // buffers per frame creates avoidable native-memory pressure and GC stalls.
+    private var volumeVertexBuffer: FloatBuffer? = null
+    private var volumeIndexBuffer: ShortBuffer? = null
+    private var volumeVertexCapacity = 0
+    private var volumeIndexCapacity = 0
 
     init {
         require(width > 0 && height > 0) { "Render dimensions must be positive." }
@@ -114,22 +120,31 @@ class EglOffscreenRenderer(
         require(mesh.vertexCount <= 65536) { "Volumetric mesh exceeds GLES2 index capacity." }
         checkEgl(EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context), "eglMakeCurrent")
 
-        val interleaved = ByteBuffer.allocateDirect(mesh.vertexCount * 6 * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val requiredVertexFloats = mesh.vertexCount * 6
+        if (volumeVertexBuffer == null || volumeVertexCapacity < requiredVertexFloats) {
+            volumeVertexCapacity = requiredVertexFloats
+            volumeVertexBuffer = ByteBuffer.allocateDirect(volumeVertexCapacity * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        }
+        val interleaved = requireNotNull(volumeVertexBuffer).apply { clear() }
         for (vertex in 0 until mesh.vertexCount) {
             val offset = vertex * 3
             interleaved.put(mesh.positions[offset])
             interleaved.put(mesh.positions[offset + 1])
             interleaved.put(mesh.positions[offset + 2])
-            // Neutral warm material tint; production scene materials will be
-            // supplied by the reconstruction asset rather than this test default.
+            // Neutral warm material tint until reconstructed scene materials
+            // are connected to this renderer's material/texture interface.
             interleaved.put(0.92f)
             interleaved.put(0.68f)
             interleaved.put(0.34f)
         }
         interleaved.position(0)
-        val indices = ByteBuffer.allocateDirect(mesh.triangleIndices.size * 2)
-            .order(ByteOrder.nativeOrder()).asShortBuffer()
+        if (volumeIndexBuffer == null || volumeIndexCapacity < mesh.triangleIndices.size) {
+            volumeIndexCapacity = mesh.triangleIndices.size
+            volumeIndexBuffer = ByteBuffer.allocateDirect(volumeIndexCapacity * 2)
+                .order(ByteOrder.nativeOrder()).asShortBuffer()
+        }
+        val indices = requireNotNull(volumeIndexBuffer).apply { clear() }
         mesh.triangleIndices.forEach { indices.put(it.toShort()) }
         indices.position(0)
 
@@ -459,6 +474,10 @@ class EglOffscreenRenderer(
         depthIndexBuffer = null
         depthVertexCapacity = 0
         depthIndexCapacity = 0
+        volumeVertexBuffer = null
+        volumeIndexBuffer = null
+        volumeVertexCapacity = 0
+        volumeIndexCapacity = 0
         eglSurface = EGL14.EGL_NO_SURFACE
         context = EGL14.EGL_NO_CONTEXT
         display = EGL14.EGL_NO_DISPLAY
