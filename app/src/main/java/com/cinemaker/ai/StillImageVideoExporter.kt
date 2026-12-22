@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
@@ -596,14 +597,61 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMotionStyle: ActorMotionStyle, onProgress: (Int) -> Unit) {
-        val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
-            setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
-            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+    private data class ConfiguredVideoEncoder(val codec: MediaCodec, val colorFormat: Int)
+
+    /**
+     * Select only an AVC encoder that explicitly advertises a byte-buffer YUV420 layout.
+     * Prefer hardware encoding and NV12, but fall back to planar YUV420 when required.
+     */
+    private fun createConfiguredVideoEncoder(): ConfiguredVideoEncoder {
+        val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        val candidates = mutableListOf<Triple<MediaCodecInfo, Int, Int>>()
+        for (info in infos) {
+            if (!info.isEncoder || info.supportedTypes.none { it.equals(VIDEO_MIME, ignoreCase = true) }) continue
+            val capabilities = try {
+                info.getCapabilitiesForType(VIDEO_MIME)
+            } catch (_: Exception) {
+                continue
+            }
+            val formats = capabilities.colorFormats.toSet()
+            if (MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar in formats) {
+                candidates += Triple(info, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar, 0)
+            }
+            if (MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar in formats) {
+                candidates += Triple(info, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar, 1)
+            }
         }
-        val encoder = MediaCodec.createEncoderByType(VIDEO_MIME)
+        val ordered = candidates.sortedWith(
+            compareBy<Triple<MediaCodecInfo, Int, Int>>(
+                { if (Build.VERSION.SDK_INT >= 29 && it.first.isHardwareAccelerated) 0 else 1 },
+                { it.third }
+            )
+        )
+        for ((info, colorFormat, _) in ordered) {
+            var candidate: MediaCodec? = null
+            try {
+                candidate = MediaCodec.createByCodecName(info.name)
+                val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
+                    setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                }
+                candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                candidate.start()
+                return ConfiguredVideoEncoder(candidate, colorFormat)
+            } catch (_: Exception) {
+                try { candidate?.stop() } catch (_: Exception) {}
+                try { candidate?.release() } catch (_: Exception) {}
+            }
+        }
+        throw IllegalStateException("هیچ انکودر H.264 با ورودی YUV420 سازگار روی این گوشی پیدا نشد.")
+    }
+
+    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMotionStyle: ActorMotionStyle, onProgress: (Int) -> Unit) {
+        val selectedEncoder = createConfiguredVideoEncoder()
+        val encoder = selectedEncoder.codec
+        val encoderColorFormat = selectedEncoder.colorFormat
         val muxer = MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val audioExtractor = if (audioFile != null) MediaExtractor() else null
         var audioTrack = -1
@@ -629,8 +677,6 @@ object StillImageVideoExporter {
             var frameBitmap: Bitmap? = null
             try {
                 if (audioFormat != null) muxAudioTrack = muxer.addTrack(audioFormat!!)
-                encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                encoder.start()
                 frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(frameBitmap)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -650,6 +696,7 @@ object StillImageVideoExporter {
                 }
                 val total = FPS * durationSeconds
                 var frame = 0
+                var videoSamples = 0
                 var inputEnded = false
                 var outputEnded = false
                 while (!outputEnded) {
@@ -659,8 +706,15 @@ object StillImageVideoExporter {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
                             drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
-                            input.put(toNv12(frameBitmap, framePixels, yuvBuffer))
-                            encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
+                            if (frame == 0 || frame == total / 2 || frame == total - 1) {
+                                requireVisibleImage(frameBitmap, "فریم خروجی")
+                            }
+                            val frameBytes = toYuv420(frameBitmap, framePixels, yuvBuffer, encoderColorFormat)
+                            check(input.remaining() >= frameBytes.size) {
+                                "بافر ورودی انکودر برای فریم کامل کافی نیست؛ ساخت ویدئو متوقف شد."
+                            }
+                            input.put(frameBytes)
+                            encoder.queueInputBuffer(index, 0, frameBytes.size, frame * 1_000_000L / FPS, 0)
                             frame++
                             if (frame % 6 == 0 || frame == total) {
                                 onProgress((frame * 100) / total)
@@ -684,6 +738,7 @@ object StillImageVideoExporter {
                             val output = encoder.getOutputBuffer(outputIndex)
                             if (info.size > 0 && output != null) {
                                 check(started) { "فرمت ویدئو آماده نشد." }
+                                if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) videoSamples++
                                 output.position(info.offset)
                                 output.limit(info.offset + info.size)
                                 muxer.writeSampleData(videoTrack, output, info)
@@ -692,6 +747,10 @@ object StillImageVideoExporter {
                             encoder.releaseOutputBuffer(outputIndex, false)
                         }
                     }
+                }
+                check(started && videoTrack >= 0) { "انکودر هیچ ترک ویدئویی تولید نکرد." }
+                check(videoSamples >= (total * 0.90f).toInt()) {
+                    "تعداد فریم‌های رمزگذاری‌شده کمتر از حد قابل‌قبول است؛ فایل منتشر نمی‌شود."
                 }
                 if (audioExtractor != null && muxAudioTrack >= 0) {
                     val maxInput = if (audioFormat!!.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
@@ -1048,12 +1107,15 @@ object StillImageVideoExporter {
         canvas.drawBitmapMesh(subject, 32, 32, vertices, 0, null, 0, paint)
     }
 
-    private fun toNv12(bitmap: Bitmap, pixels: IntArray, bytes: ByteArray): ByteArray {
+    private fun toYuv420(bitmap: Bitmap, pixels: IntArray, bytes: ByteArray, colorFormat: Int): ByteArray {
         val width = bitmap.width
         val height = bitmap.height
+        require(width % 2 == 0 && height % 2 == 0) { "ابعاد فریم برای کدگذاری YUV420 باید زوج باشد." }
+        val frameSize = width * height
+        val required = frameSize * 3 / 2
+        require(bytes.size >= required) { "بافر تبدیل YUV420 کوچک است." }
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         var yPos = 0
-        var uvPos = width * height
         for (row in 0 until height) for (col in 0 until width) {
             val p = pixels[row * width + col]
             val r = (p shr 16) and 255
@@ -1061,22 +1123,28 @@ object StillImageVideoExporter {
             val b = p and 255
             val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
             bytes[yPos++] = y.coerceIn(0, 255).toByte()
-            if (row % 2 == 0 && col % 2 == 0) {
-                // NV12 stores one chroma pair for each 2×2 luma block.
-                // Average all four source pixels instead of sampling only the top-left
-                // pixel, reducing colored-edge artifacts in the encoded MP4.
-                val p01 = pixels[row * width + col + 1]
-                val nextRow = (row + 1) * width
-                val p10 = pixels[nextRow + col]
-                val p11 = pixels[nextRow + col + 1]
-                val avgR = (r + ((p01 shr 16) and 255) + ((p10 shr 16) and 255) + ((p11 shr 16) and 255)) / 4
-                val avgG = (g + ((p01 shr 8) and 255) + ((p10 shr 8) and 255) + ((p11 shr 8) and 255)) / 4
-                val avgB = (b + (p01 and 255) + (p10 and 255) + (p11 and 255)) / 4
-                val u = ((-38 * avgR - 74 * avgG + 112 * avgB + 128) shr 8) + 128
-                val v = ((112 * avgR - 94 * avgG - 18 * avgB + 128) shr 8) + 128
-                bytes[uvPos++] = u.coerceIn(0, 255).toByte()
-                bytes[uvPos++] = v.coerceIn(0, 255).toByte()
+        }
+        var chromaIndex = 0
+        for (row in 0 until height step 2) for (col in 0 until width step 2) {
+            val p00 = pixels[row * width + col]
+            val p01 = pixels[row * width + col + 1]
+            val p10 = pixels[(row + 1) * width + col]
+            val p11 = pixels[(row + 1) * width + col + 1]
+            val avgR = (((p00 shr 16) and 255) + ((p01 shr 16) and 255) + ((p10 shr 16) and 255) + ((p11 shr 16) and 255)) / 4
+            val avgG = (((p00 shr 8) and 255) + ((p01 shr 8) and 255) + ((p10 shr 8) and 255) + ((p11 shr 8) and 255)) / 4
+            val avgB = ((p00 and 255) + (p01 and 255) + (p10 and 255) + (p11 and 255)) / 4
+            val u = (((-38 * avgR - 74 * avgG + 112 * avgB + 128) shr 8) + 128).coerceIn(0, 255).toByte()
+            val v = (((112 * avgR - 94 * avgG - 18 * avgB + 128) shr 8) + 128).coerceIn(0, 255).toByte()
+            if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar) {
+                val offset = frameSize + chromaIndex * 2
+                bytes[offset] = u
+                bytes[offset + 1] = v
+            } else {
+                val chromaSize = frameSize / 4
+                bytes[frameSize + chromaIndex] = u
+                bytes[frameSize + chromaSize + chromaIndex] = v
             }
+            chromaIndex++
         }
         return bytes
     }
