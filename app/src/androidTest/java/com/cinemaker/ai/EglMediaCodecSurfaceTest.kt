@@ -25,31 +25,34 @@ class EglMediaCodecSurfaceTest {
         var inputSurface: Surface? = null
         var renderer: EglOffscreenRenderer? = null
         try {
-            codec = MediaCodec.createEncoderByType("video/avc")
+            val activeCodec = MediaCodec.createEncoderByType("video/avc")
+            codec = activeCodec
             val format = MediaFormat.createVideoFormat("video/avc", width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, 1_500_000)
                 setInteger(MediaFormat.KEY_FRAME_RATE, 30)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            inputSurface = codec.createInputSurface()
-            codec.start()
-            renderer = EglOffscreenRenderer(inputSurface, width, height)
+            activeCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val activeSurface = activeCodec.createInputSurface()
+            inputSurface = activeSurface
+            activeCodec.start()
+            val activeRenderer = EglOffscreenRenderer(activeSurface, width, height)
+            renderer = activeRenderer
 
             repeat(frameCount) { frame ->
-                renderer.renderFrame(frame * 1_000_000_000L / 30L, frame * 8f)
+                activeRenderer.renderFrame(frame * 1_000_000_000L / 30L, frame * 8f)
             }
             renderer.close()
             renderer = null
-            codec.signalEndOfInputStream()
+            activeCodec.signalEndOfInputStream()
 
             val info = MediaCodec.BufferInfo()
             var outputFrames = 0
             var endOfStream = false
             val deadline = System.nanoTime() + 15_000_000_000L
             while (!endOfStream && System.nanoTime() < deadline) {
-                when (val index = codec.dequeueOutputBuffer(info, 10_000)) {
+                when (val index = activeCodec.dequeueOutputBuffer(info, 10_000)) {
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
                     else -> if (index >= 0) {
@@ -57,7 +60,7 @@ class EglMediaCodecSurfaceTest {
                             outputFrames++
                         }
                         endOfStream = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                        codec.releaseOutputBuffer(index, false)
+                        activeCodec.releaseOutputBuffer(index, false)
                     }
                 }
             }
