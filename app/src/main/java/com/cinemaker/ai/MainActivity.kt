@@ -61,6 +61,7 @@ fun CineMakerHome() {
     var poseNotice by remember { mutableStateOf<String?>(null) }
     var posePoints by remember { mutableStateOf<List<ActorPosePoint>>(emptyList()) }
     var actorRig by remember { mutableStateOf<ActorRigModel?>(null) }
+    var motionConstraints by remember { mutableStateOf<ActorMotionConstraints?>(null) }
     var poseAspectRatio by remember { mutableFloatStateOf(0.75f) }
     var isAnalyzingPose by remember { mutableStateOf(false) }
     var isRendering by remember { mutableStateOf(false) }
@@ -77,6 +78,7 @@ fun CineMakerHome() {
         imageUri = it
         posePoints = emptyList()
         actorRig = null
+        motionConstraints = null
         poseNotice = null
         if (it != null) {
             notice = "عکس انتخاب شد."
@@ -178,6 +180,7 @@ fun CineMakerHome() {
                                                 posePoints = summary.points
                                                 val rig = ActorRigModel.from(summary)
                                                 actorRig = rig
+                                                motionConstraints = ActorMotionConstraints.from(rig)
                                                 poseNotice = when {
                                                     summary.isFullBodyUsable ->
                                                         "نقشهٔ تمام‌قد مناسب برای مرحلهٔ ریگ شناسایی شد: ${summary.fullBodyVisibleCount} از ۱۲ مفصل اصلی بدن قابل‌اعتماد است. این هنوز انیمیشن نیست؛ دادهٔ پایه برای ساخت حرکت است."
@@ -216,6 +219,14 @@ fun CineMakerHome() {
                                             color = Color.LightGray,
                                             style = MaterialTheme.typography.bodySmall
                                         )
+                                        motionConstraints?.let { limits ->
+                                            Text(
+                                                if (limits.isSafeToPlan) "محدودیت‌های هندسی حرکت محاسبه شد: ${limits.joints.count { it.enabled }} مفصل و ${limits.bones.count { it.enabled }} قطعهٔ اندامی قابل استفاده‌اند. این مرحله هنوز حرکت پیکسلی تولید نمی‌کند."
+                                                else (limits.disabledReason ?: "اطلاعات بدن برای برنامه‌ریزی حرکت کافی نیست."),
+                                                color = if (limits.isSafeToPlan) Gold else Color.LightGray,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
                                     }
                                 }
                                 OutlinedButton(onClick = { environmentPicker.launch("image/*") }, Modifier.fillMaxWidth()) {
