@@ -824,9 +824,13 @@ object StillImageVideoExporter {
         "Outdoor · Aerial Rise" -> CameraMove(1.30f, 1.08f, travelY = 0.12f)
         "Outdoor · Tracking Shot" -> CameraMove(1.22f, 1.22f, travelX = 0.14f)
         "Outdoor · Epic Pullback" -> CameraMove(1.42f, 1.02f, travelY = -0.045f)
-        "Dynamic · Vertical Chase" -> CameraMove(1.10f, 1.38f, travelX = 0.105f, travelY = 0.22f, rollDegrees = 5.5f, arcAmount = 1f, rapid = true)
-        "Dynamic · Spiral Rise" -> CameraMove(1.28f, 1.12f, travelX = 0.13f, travelY = 0.25f, rollDegrees = 8f, arcAmount = 1f, continuousRollDegrees = 5f, rapid = true)
-        "Dynamic · Rapid Orbit Chase" -> CameraMove(1.16f, 1.32f, travelX = 0.17f, travelY = 0.18f, rollDegrees = 6f, arcAmount = 1f, continuousRollDegrees = -7f, rapid = true)
+        "Dynamic · Vertical Chase" -> CameraMove(1.10f, 1.38f, travelX = 0.105f, travelY = 0.22f, rollDegrees = 2.2f, arcAmount = 1f, continuousRollDegrees = 0.8f, rapid = true, pathStyle = "drone_chase")
+        "Dynamic · Drone Chase" -> CameraMove(1.32f, 1.10f, travelX = 0.10f, travelY = 0.17f, rollDegrees = 1.4f, continuousRollDegrees = 1.2f, rapid = true, pathStyle = "drone_chase")
+        "Aerial · Vertical Pullback" -> CameraMove(1.52f, 1.06f, travelX = 0.025f, travelY = 0.24f, rollDegrees = 0.5f, pathStyle = "aerial_pullback")
+        "Dynamic · Horizontal Chase" -> CameraMove(1.30f, 1.10f, travelX = 0.22f, travelY = 0.025f, rollDegrees = 1.1f, rapid = true, pathStyle = "horizontal_follow")
+        "Dynamic · Spiral Rise" -> CameraMove(1.28f, 1.12f, travelX = 0.13f, travelY = 0.25f, rollDegrees = 1.8f, arcAmount = 1f, continuousRollDegrees = 3.5f, rapid = true, pathStyle = "spiral_rise")
+        "Dynamic · Orbit Chase" -> CameraMove(1.24f, 1.12f, travelX = 0.12f, travelY = 0.10f, rollDegrees = 1.2f, arcAmount = 1f, continuousRollDegrees = 2.2f, rapid = true, pathStyle = "orbit_chase")
+        "Dynamic · Rapid Orbit Chase" -> CameraMove(1.16f, 1.32f, travelX = 0.17f, travelY = 0.18f, rollDegrees = 2.2f, arcAmount = 1f, continuousRollDegrees = -2.5f, rapid = true, pathStyle = "orbit_chase")
         "Earth Zoom-Out" -> CameraMove(1.55f, 1.0f)
         "Drone Fly-In" -> CameraMove(1.35f, 1.12f, travelY = 0.10f)
         "Orbit 360°" -> CameraMove(1.18f, 1.18f, travelX = 0.045f, rollDegrees = 1.2f, arcAmount = 1f)
@@ -947,9 +951,21 @@ object StillImageVideoExporter {
                 val snap = smooth((t / 0.58f).coerceIn(0f, 1f))
                 (snap * 0.88f + layerProgress * 0.12f).coerceIn(0f, 1f)
             } else layerProgress
-            val zoom = 1f + (layerMove.zoomStart - 1f + (layerMove.zoomEnd - layerMove.zoomStart) * zoomProgress) * motionIntensity
             val wave = kotlin.math.sin(t * Math.PI).toFloat()
             val arc = if (layerMove.arcAmount != 0f) kotlin.math.sin(t * Math.PI * 2.0).toFloat() else 0f
+            val roll = (layerMove.rollDegrees * wave + layerMove.continuousRollDegrees * layerLocal) * motionIntensity
+            // Add only the overscan required by the requested roll. This prevents
+            // rotated portrait/landscape frames from exposing black corner wedges.
+            val rollRadians = Math.toRadians(roll.toDouble())
+            val rotationCos = kotlin.math.abs(kotlin.math.cos(rollRadians)).toFloat()
+            val rotationSin = kotlin.math.abs(kotlin.math.sin(rollRadians)).toFloat()
+            val rotationOverscan = maxOf(
+                1f,
+                (WIDTH * rotationCos + HEIGHT * rotationSin) / WIDTH,
+                (HEIGHT * rotationCos + WIDTH * rotationSin) / HEIGHT
+            )
+            val requestedZoom = 1f + (layerMove.zoomStart - 1f + (layerMove.zoomEnd - layerMove.zoomStart) * zoomProgress) * motionIntensity
+            val zoom = requestedZoom * rotationOverscan
             val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
             val w = source.width * base * zoom
             val h = source.height * base * zoom
@@ -958,8 +974,12 @@ object StillImageVideoExporter {
             val pathX = when (layerMove.pathStyle) {
                 "s_curve" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.075f
                 "parallax" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.055f
-                "corkscrew" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.085f
+                "corkscrew", "spiral_rise" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.075f
                 "orbit_arc" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.085f
+                "orbit_chase" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.055f
+                "drone_chase" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.045f
+                "aerial_pullback" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.025f
+                "horizontal_follow" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.035f
                 "handheld" -> linearX + kotlin.math.sin(t * Math.PI * 6.4).toFloat() * 0.0045f
                 "vertigo" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.018f
                 "speed_ramp" -> layerMove.travelX * (smooth((t * 1.28f).coerceIn(0f, 1f)) - 0.5f) * 2f
@@ -969,6 +989,11 @@ object StillImageVideoExporter {
             val pathY = when (layerMove.pathStyle) {
                 "parallax" -> linearY + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.018f
                 "corkscrew" -> linearY + kotlin.math.cos(t * Math.PI * 2.0).toFloat() * 0.032f
+                "spiral_rise" -> linearY - t * 0.045f + kotlin.math.cos(t * Math.PI * 2.0).toFloat() * 0.024f
+                "orbit_chase" -> linearY + (1f - kotlin.math.cos(t * Math.PI * 2.0).toFloat()) * 0.018f
+                "drone_chase" -> linearY - kotlin.math.sin(t * Math.PI).toFloat() * 0.085f
+                "aerial_pullback" -> linearY - kotlin.math.sin(t * Math.PI).toFloat() * 0.055f
+                "horizontal_follow" -> linearY + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.012f
                 "orbit_arc" -> linearY + kotlin.math.sin(t * Math.PI).toFloat() * 0.028f
                 "handheld" -> linearY + kotlin.math.sin(t * Math.PI * 5.2).toFloat() * 0.0035f
                 "vertigo" -> linearY - kotlin.math.sin(t * Math.PI).toFloat() * 0.012f
@@ -987,7 +1012,6 @@ object StillImageVideoExporter {
             val left = (WIDTH - w) / 2f + driftX
             val top = (HEIGHT - h) / 2f + driftY
             canvas.save()
-            val roll = (layerMove.rollDegrees * wave + layerMove.continuousRollDegrees * layerLocal) * motionIntensity
             canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
 
             val depthField = depthFields.getOrNull(sourceIndex)
