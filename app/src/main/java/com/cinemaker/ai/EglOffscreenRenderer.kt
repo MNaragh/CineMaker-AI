@@ -99,8 +99,12 @@ class EglOffscreenRenderer(
         GLES20.glUseProgram(0)
 
         checkGl("draw frame")
-        try { checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs), "eglPresentationTimeANDROID") } catch (failure: Throwable) {\n            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL presentation timestamp failed.", failure)\n        }
-        try { checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers") } catch (failure: Throwable) {\n            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL buffer presentation failed.", failure)\n        }
+        try { checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs), "eglPresentationTimeANDROID") } catch (failure: Throwable) {
+            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL presentation timestamp failed.", failure)
+        }
+        try { checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers") } catch (failure: Throwable) {
+            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL buffer presentation failed.", failure)
+        }
     }
 
 
@@ -160,7 +164,11 @@ class EglOffscreenRenderer(
         indices.position(0)
 
         if (textured) {
-            if (texturedProgram == 0) {\n            try { initializeTexturedProgram() } catch (failure: Throwable) {\n                throw CineMakerActionException(CineMakerErrorCode.EGL_SHADER, "Textured shader initialization failed.", failure)\n            }\n        }
+            if (texturedProgram == 0) {
+            try { initializeTexturedProgram() } catch (failure: Throwable) {
+                throw CineMakerActionException(CineMakerErrorCode.EGL_SHADER, "Textured shader initialization failed.", failure)
+            }
+        }
             if (textureId == 0) {
                 val ids = IntArray(1)
                 GLES20.glGenTextures(1, ids, 0)
@@ -174,7 +182,9 @@ class EglOffscreenRenderer(
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
             if (uploadedTexture !== texture || uploadedTextureRevision != textureRevision) {
-                try { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, requireNotNull(texture), 0) } catch (failure: Throwable) {\n                    throw CineMakerActionException(CineMakerErrorCode.EGL_TEXTURE_UPLOAD, "Volumetric texture upload failed.", failure)\n                }
+                try { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, requireNotNull(texture), 0) } catch (failure: Throwable) {
+                    throw CineMakerActionException(CineMakerErrorCode.EGL_TEXTURE_UPLOAD, "Volumetric texture upload failed.", failure)
+                }
                 uploadedTexture = texture
                 uploadedTextureRevision = textureRevision
             }
@@ -235,7 +245,9 @@ class EglOffscreenRenderer(
         checkGl("draw volumetric mesh")
         checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs),
             "eglPresentationTimeANDROID")
-        try { checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers") } catch (failure: Throwable) {\n            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL buffer presentation failed.", failure)\n        }
+        try { checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers") } catch (failure: Throwable) {
+            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL buffer presentation failed.", failure)
+        }
     }
 
 
@@ -261,7 +273,11 @@ class EglOffscreenRenderer(
         require(presentationTimeNs >= 0L) { "Presentation timestamp cannot be negative." }
         checkEgl(EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context), "eglMakeCurrent")
 
-        if (texturedProgram == 0) {\n            try { initializeTexturedProgram() } catch (failure: Throwable) {\n                throw CineMakerActionException(CineMakerErrorCode.EGL_SHADER, "Textured shader initialization failed.", failure)\n            }\n        }
+        if (texturedProgram == 0) {
+            try { initializeTexturedProgram() } catch (failure: Throwable) {
+                throw CineMakerActionException(CineMakerErrorCode.EGL_SHADER, "Textured shader initialization failed.", failure)
+            }
+        }
         if (textureId == 0) {
             val ids = IntArray(1)
             GLES20.glGenTextures(1, ids, 0)
@@ -278,7 +294,9 @@ class EglOffscreenRenderer(
         // alone is therefore insufficient: revision changes explicitly invalidate
         // the GPU copy while unchanged immutable scene textures remain cached.
         if (uploadedTexture !== source || uploadedTextureRevision != textureRevision) {
-            try { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, source, 0) } catch (failure: Throwable) {\n                throw CineMakerActionException(CineMakerErrorCode.EGL_TEXTURE_UPLOAD, "Source texture upload failed.", failure)\n            }
+            try { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, source, 0) } catch (failure: Throwable) {
+                throw CineMakerActionException(CineMakerErrorCode.EGL_TEXTURE_UPLOAD, "Source texture upload failed.", failure)
+            }
             uploadedTexture = source
             uploadedTextureRevision = textureRevision
         }
@@ -345,8 +363,12 @@ class EglOffscreenRenderer(
         GLES20.glUseProgram(0)
 
         checkGl("draw textured depth mesh")
-        try { checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs), "eglPresentationTimeANDROID") } catch (failure: Throwable) {\n            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL presentation timestamp failed.", failure)\n        }
-        try { checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers") } catch (failure: Throwable) {\n            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL buffer presentation failed.", failure)\n        }
+        try { checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs), "eglPresentationTimeANDROID") } catch (failure: Throwable) {
+            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL presentation timestamp failed.", failure)
+        }
+        try { checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers") } catch (failure: Throwable) {
+            throw CineMakerActionException(CineMakerErrorCode.EGL_FRAME_PRESENT, "EGL buffer presentation failed.", failure)
+        }
     }
 
     private fun initializeTexturedProgram() {
