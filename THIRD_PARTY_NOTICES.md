@@ -9,11 +9,11 @@
 - The CI workflow downloads this pinned model and verifies its SHA-256 before building the APK.
 - Model purpose: person/background confidence mask for portrait-style images. It does not provide semantic object labels or generative image completion.
 
-## TensorFlow Lite Android runtime
+## MediaPipe Tasks Vision Android runtime
 
-- Component: `org.tensorflow:tensorflow-lite:2.16.1`
+- Component: `com.google.mediapipe:tasks-vision:0.10.21`
 - License: Apache License 2.0.
-- Used to run the bundled segmentation model locally on Android devices.
+- Used to run the bundled selfie segmentation model locally on Android devices, including its MediaPipe-specific custom operators.
 
 ## Depth Anything V2 Small
 
