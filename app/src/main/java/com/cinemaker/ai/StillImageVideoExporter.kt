@@ -254,13 +254,13 @@ object StillImageVideoExporter {
         }
         require(right > left && bottom > top) { "مرز سوژه قابل تشخیص نیست." }
         val crop = android.graphics.Rect(left, top, right + 1, bottom + 1)
-        val maxWidth = background.width * 0.72f
-        val maxHeight = background.height * 0.82f
+        val maxWidth = background.width * 0.72f * subjectScale.coerceIn(0.65f, 1.25f)
+        val maxHeight = background.height * 0.82f * subjectScale.coerceIn(0.65f, 1.25f)
         val scale = minOf(maxWidth / crop.width(), maxHeight / crop.height())
         val drawWidth = crop.width() * scale
         val drawHeight = crop.height() * scale
-        val centerX = background.width / 2f
-        val bottomY = background.height * 0.94f
+        val centerX = background.width * subjectHorizontal.coerceIn(0.2f, 0.8f)
+        val bottomY = background.height * subjectBottom.coerceIn(0.65f, 0.98f)
         val destination = android.graphics.RectF(
             centerX - drawWidth / 2f, bottomY - drawHeight,
             centerX + drawWidth / 2f, bottomY
