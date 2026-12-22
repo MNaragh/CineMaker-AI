@@ -41,6 +41,17 @@ class EglMediaCodecSurfaceTest {
 
             val texture = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
             val depthBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val volumetricCube = VolumetricMesh(
+                positions = floatArrayOf(
+                    -1f,-1f,-1f, 1f,-1f,-1f, 1f,1f,-1f, -1f,1f,-1f,
+                    -1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,1f,1f
+                ),
+                triangleIndices = intArrayOf(
+                    0,2,1, 0,3,2, 4,5,6, 4,6,7,
+                    0,1,5, 0,5,4, 3,7,6, 3,6,2,
+                    0,4,7, 0,7,3, 1,2,6, 1,6,5
+                )
+            )
             try {
                 val depthPixels = IntArray(64 * 64)
                 for (y in 0 until 64) for (x in 0 until 64) {
@@ -73,11 +84,20 @@ class EglMediaCodecSurfaceTest {
                         sourceAspectRatio = 1f,
                         worldHeight = 3.2f
                     )
-                    activeRenderer.renderDepthFrame(
-                        texture, plan.mesh, plan.cameraPose,
-                        frame * 1_000_000_000L / 30L,
-                        textureRevision = frame.toLong()
-                    )
+                    val presentationTimeNs = frame * 1_000_000_000L / 30L
+                    if (frame % 2 == 0) {
+                        activeRenderer.renderDepthFrame(
+                            texture, plan.mesh, plan.cameraPose,
+                            presentationTimeNs,
+                            textureRevision = frame.toLong()
+                        )
+                    } else {
+                        // Exercise a closed XYZ volume through the same real
+                        // EGL -> MediaCodec -> MP4 path, not only the depth-relief renderer.
+                        activeRenderer.renderVolumetricMesh(
+                            volumetricCube, presentationTimeNs, rotationDegrees = progress * 24f
+                        )
+                    }
 
                     // Drain encoded output while frames are being submitted. Surface
                     // input queues are bounded; waiting until all frames are rendered
