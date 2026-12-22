@@ -13,6 +13,8 @@ class SceneGeometryTest {
         assertEquals(12, mesh.triangleCount)
         assertEquals(-1f, mesh.positions[0], 0.0001f)
         assertEquals(1f, mesh.positions[1], 0.0001f)
+        assertEquals(24, mesh.textureCoordinates.size)
+        assertEquals(1f, mesh.textureCoordinates[6], 0.0001f)
     }
 
     @Test
