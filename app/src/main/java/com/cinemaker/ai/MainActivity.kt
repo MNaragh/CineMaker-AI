@@ -51,6 +51,7 @@ fun CineMakerHome() {
     var durationSeconds by remember { mutableIntStateOf(5) }
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var isRendering by remember { mutableStateOf(false) }
+    var renderProgress by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
     var depthPhoto by remember { mutableStateOf<Bitmap?>(null) }
     var depthMap by remember { mutableStateOf<Bitmap?>(null) }
@@ -270,11 +271,15 @@ fun CineMakerHome() {
                                 val selectedImage = imageUri
                                 if (selectedImage != null) {
                                     isRendering = true
+                                    renderProgress = 0
                                     resultUri = null
-                                    notice = "در حال ساخت ویدئو روی گوشی…"
+                                    notice = "در حال آماده‌سازی رسانه‌ها…"
                                     scope.launch {
                                         try {
-                                            resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds, audioUri, preset, environmentUris, environmentVideoUri)
+                                            resultUri = StillImageVideoExporter.export(
+                                                context, selectedImage, durationSeconds, audioUri, preset,
+                                                environmentUris, environmentVideoUri
+                                            ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
                                             notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
@@ -286,6 +291,14 @@ fun CineMakerHome() {
                         ) {
                             if (isRendering) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             else Text("ساخت ویدئوی MP4", style = MaterialTheme.typography.titleMedium)
+                        }
+                        if (isRendering) {
+                            LinearProgressIndicator(
+                                progress = { renderProgress / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Gold
+                            )
+                            Text("پیشرفت ساخت: $renderProgress٪", color = Gold, style = MaterialTheme.typography.bodySmall)
                         }
                         Text(notice, color = Gold)
                         resultUri?.let { uri ->
