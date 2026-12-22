@@ -378,11 +378,11 @@ object StillImageVideoExporter {
             }
             // Sample inside the visible body of the clip. The first and last frames
             // may be intentionally black when the selected transition is Fade to Black.
-            val times = listOf(
-                (duration / 10L).coerceAtLeast(150L),
-                (duration / 2L).coerceAtLeast(150L),
-                (duration * 9L / 10L).coerceAtLeast(150L)
-            ).distinct()
+            // Avoid exact clip/scene boundaries where fade transitions may be black.
+            // Four interior samples make the gate reliable for both single- and multi-scene clips.
+            val times = listOf(20L, 35L, 65L, 80L)
+                .map { (duration * it / 100L).coerceAtLeast(150L) }
+                .distinct()
             var validFrames = 0
             for (time in times) {
                 val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
@@ -416,7 +416,7 @@ object StillImageVideoExporter {
                 }
             }
             check(validFrames >= 2) {
-                "کنترل کیفیت رد شد: حداقل دو فریم از ابتدا، میانه و انتهای MP4 باید تصویر قابل‌مشاهده داشته باشند؛ فایل منتشر نشد."
+                "کنترل کیفیت رد شد: حداقل دو فریم داخلی از MP4 باید تصویر قابل‌مشاهده داشته باشند؛ فایل منتشر نشد."
             }
         } catch (e: Exception) {
             throw IllegalStateException("اعتبارسنجی نهایی ویدئو ناموفق بود: " + (e.message ?: "خطای رمزگشایی MP4"), e)
