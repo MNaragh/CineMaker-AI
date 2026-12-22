@@ -133,18 +133,23 @@ class EglOffscreenRenderer(
             varying vec3 vColor;
             void main() { gl_FragColor = vec4(vColor, 1.0); }
         """.trimIndent()
-        val vertex = compileShader(GLES20.GL_VERTEX_SHADER, vertexShader)
-        val fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShader)
-        program = GLES20.glCreateProgram()
-        check(program != 0) { "Unable to create GL program." }
-        GLES20.glAttachShader(program, vertex)
-        GLES20.glAttachShader(program, fragment)
-        GLES20.glLinkProgram(program)
-        val linkStatus = IntArray(1)
-        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
-        check(linkStatus[0] == GLES20.GL_TRUE) { "GL program link failed: ${GLES20.glGetProgramInfoLog(program)}" }
-        GLES20.glDeleteShader(vertex)
-        GLES20.glDeleteShader(fragment)
+        var vertex = 0
+        var fragment = 0
+        try {
+            vertex = compileShader(GLES20.GL_VERTEX_SHADER, vertexShader)
+            fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShader)
+            program = GLES20.glCreateProgram()
+            check(program != 0) { "Unable to create GL program." }
+            GLES20.glAttachShader(program, vertex)
+            GLES20.glAttachShader(program, fragment)
+            GLES20.glLinkProgram(program)
+            val linkStatus = IntArray(1)
+            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
+            check(linkStatus[0] == GLES20.GL_TRUE) { "GL program link failed: ${GLES20.glGetProgramInfoLog(program)}" }
+        } finally {
+            if (vertex != 0) GLES20.glDeleteShader(vertex)
+            if (fragment != 0) GLES20.glDeleteShader(fragment)
+        }
 
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition")
         colorLocation = GLES20.glGetAttribLocation(program, "aColor")
