@@ -213,6 +213,7 @@ object StillImageVideoExporter {
             ?: run {
                 bitmaps.forEach { if (!it.isRecycled) it.recycle() }
                 depthMaps.forEach { if (!it.isRecycled) it.recycle() }
+                actorLayer?.bitmap?.let { if (!it.isRecycled) it.recycle() }
                 throw IllegalStateException("ساخت فایل خروجی در گالری ناموفق بود.")
             }
         var tempAac: File? = null
