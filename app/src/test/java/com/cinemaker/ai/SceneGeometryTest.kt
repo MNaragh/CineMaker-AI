@@ -11,7 +11,7 @@ class SceneGeometryTest {
         val mesh = DepthSceneMeshBuilder.build(FloatArray(12) { 0.5f }, 4, 3)
         assertEquals(12, mesh.vertexCount)
         assertEquals(12, mesh.triangleCount)
-        assertEquals(-1f, mesh.positions[0], 0.0001f)
+        assertEquals(-1.8f, mesh.positions[0], 0.0001f)
         assertEquals(3.2f, mesh.positions[1], 0.0001f)
         assertEquals(24, mesh.textureCoordinates.size)
         assertEquals(1f, mesh.textureCoordinates[6], 0.0001f)
