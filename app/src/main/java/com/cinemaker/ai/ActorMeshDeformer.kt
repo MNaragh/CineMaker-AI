@@ -39,7 +39,8 @@ object ActorMeshDeformer {
         sourceHeight: Int,
         rest: List<ActorRigJoint>,
         target: List<ActorRigJoint>,
-        settings: Settings = Settings()
+        settings: Settings = Settings(),
+        output: FloatArray? = null
     ): FloatArray {
         require(sourceWidth > 0 && sourceHeight > 0)
         require(rest.size == target.size)
@@ -47,7 +48,8 @@ object ActorMeshDeformer {
 
         val meshWidth = settings.columns + 1
         val meshHeight = settings.rows + 1
-        val vertices = FloatArray(meshWidth * meshHeight * 2)
+        val requiredSize = meshWidth * meshHeight * 2
+        val vertices = output?.takeIf { it.size == requiredSize } ?: FloatArray(requiredSize)
         val sigma2 = settings.influenceRadius * settings.influenceRadius
         val maxShift = settings.maxDisplacement
 
