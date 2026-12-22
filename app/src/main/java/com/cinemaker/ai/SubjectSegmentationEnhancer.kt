@@ -141,6 +141,83 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
         }
     }
 
+    /**
+     * Extracts a foreground person as a transparent bitmap for compositing over
+     * separately selected environment photographs. Returns null when the mask
+     * is too uncertain; the caller must not silently treat that as a valid cutout.
+     */
+    fun extractForeground(source: Bitmap): Bitmap? {
+        if (source.isRecycled || source.width < 32 || source.height < 32) return null
+        val scale = minOf(INPUT.toFloat() / source.width, INPUT.toFloat() / source.height)
+        val fittedWidth = (source.width * scale).toInt().coerceIn(1, INPUT)
+        val fittedHeight = (source.height * scale).toInt().coerceIn(1, INPUT)
+        val offsetX = (INPUT - fittedWidth) / 2
+        val offsetY = (INPUT - fittedHeight) / 2
+        val inputBitmap = Bitmap.createBitmap(INPUT, INPUT, Bitmap.Config.ARGB_8888)
+        try {
+            Canvas(inputBitmap).apply {
+                drawColor(Color.BLACK)
+                drawBitmap(source, null, android.graphics.RectF(
+                    offsetX.toFloat(), offsetY.toFloat(),
+                    (offsetX + fittedWidth).toFloat(), (offsetY + fittedHeight).toFloat()
+                ), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            }
+            val pixels = IntArray(INPUT * INPUT)
+            inputBitmap.getPixels(pixels, 0, INPUT, 0, 0, INPUT, INPUT)
+            val input = ByteBuffer.allocateDirect(INPUT * INPUT * 3 * 4).order(ByteOrder.nativeOrder())
+            for (pixel in pixels) {
+                input.putFloat(Color.red(pixel) / 255f)
+                input.putFloat(Color.green(pixel) / 255f)
+                input.putFloat(Color.blue(pixel) / 255f)
+            }
+            input.rewind()
+            val output = Array(1) { Array(INPUT) { Array(INPUT) { FloatArray(1) } } }
+            interpreter.run(input, output)
+            val maskPixels = IntArray(INPUT * INPUT)
+            var alphaSum = 0L
+            var foregroundPixels = 0
+            for (y in 0 until INPUT) for (x in 0 until INPUT) {
+                val raw = output[0][y][x][0].coerceIn(0f, 1f)
+                val t = ((raw - 0.28f) / 0.44f).coerceIn(0f, 1f)
+                val alpha = (t * t * (3f - 2f * t) * 255f).toInt().coerceIn(0, 255)
+                maskPixels[y * INPUT + x] = (alpha shl 24) or 0x00FFFFFF
+                if (x in offsetX until offsetX + fittedWidth && y in offsetY until offsetY + fittedHeight) {
+                    alphaSum += alpha.toLong()
+                    if (alpha >= 128) foregroundPixels++
+                }
+            }
+            val coverage = alphaSum.toFloat() / (fittedWidth.toLong() * fittedHeight * 255f)
+            val hardCoverage = foregroundPixels.toFloat() / (fittedWidth.toLong() * fittedHeight)
+            if (coverage < 0.018f || hardCoverage < 0.012f || hardCoverage > 0.94f) return null
+
+            var squareMask: Bitmap? = null
+            var croppedMask: Bitmap? = null
+            var fullMask: Bitmap? = null
+            var cutout: Bitmap? = null
+            try {
+                squareMask = Bitmap.createBitmap(INPUT, INPUT, Bitmap.Config.ARGB_8888)
+                squareMask.setPixels(maskPixels, 0, INPUT, 0, 0, INPUT, INPUT)
+                croppedMask = Bitmap.createBitmap(squareMask, offsetX, offsetY, fittedWidth, fittedHeight)
+                fullMask = Bitmap.createScaledBitmap(croppedMask, source.width, source.height, true)
+                cutout = source.copy(Bitmap.Config.ARGB_8888, true)
+                    ?: throw IllegalStateException("ساخت لایه شفاف سوژه ناموفق بود.")
+                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                }
+                Canvas(cutout).drawBitmap(fullMask, 0f, 0f, maskPaint)
+                maskPaint.xfermode = null
+                return cutout.also { cutout = null }
+            } finally {
+                cutout?.let { if (!it.isRecycled) it.recycle() }
+                fullMask?.let { if (!it.isRecycled && it !== croppedMask && it !== squareMask) it.recycle() }
+                croppedMask?.let { if (!it.isRecycled && it !== squareMask) it.recycle() }
+                squareMask?.let { if (!it.isRecycled) it.recycle() }
+            }
+        } finally {
+            if (!inputBitmap.isRecycled) inputBitmap.recycle()
+        }
+    }
+
     override fun close() {
         interpreter.close()
     }
