@@ -808,10 +808,12 @@ object StillImageVideoExporter {
         }
 
         val easedTransition = smooth(transition)
-        val outgoingAlpha = if (transitionStyle == "Fade to Black") {
-            (255f * (1f - easedTransition)).toInt().coerceIn(0, 255)
-        } else 255
-        drawLayer(sceneIndex, local, outgoingAlpha)
+        val fadeIn = if (transitionStyle == "Fade to Black" && local < 0.22f)
+            smooth((local / 0.22f).coerceIn(0f, 1f)) else 1f
+        val fadeOut = if (transitionStyle == "Fade to Black" && local > 0.78f)
+            1f - easedTransition else 1f
+        val sceneAlpha = (255f * minOf(fadeIn, fadeOut)).toInt().coerceIn(0, 255)
+        drawLayer(sceneIndex, local, sceneAlpha)
         if (transition > 0f && sceneIndex < sources.lastIndex && transitionStyle == "Crossfade") {
             drawLayer(sceneIndex + 1, transition, (easedTransition * 255f).toInt().coerceIn(0, 255))
         }
