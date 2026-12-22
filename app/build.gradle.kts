@@ -22,11 +22,17 @@ android {
         jvmTarget = "17"
     }
     buildFeatures { compose = true }
-    // Sign debug APK with both legacy v1 and modern v2 schemes for installer compatibility.
+    // Explicitly configure and attach the debug signing config to the debug variant.
+    // v1 is retained for older Android package installers; v2 remains enabled.
     signingConfigs {
         getByName("debug") {
             enableV1Signing = true
             enableV2Signing = true
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
