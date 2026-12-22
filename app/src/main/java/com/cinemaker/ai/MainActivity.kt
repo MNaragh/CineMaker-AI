@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CineMakerHome() {
     var imageUri by remember { mutableStateOf<Uri?>(null) }
+    var environmentUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var preset by remember { mutableStateOf("Epic Shot") }
     var durationSeconds by remember { mutableIntStateOf(5) }
@@ -62,6 +63,10 @@ fun CineMakerHome() {
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         imageUri = it
         if (it != null) { notice = "عکس انتخاب شد."; depthPhoto = null; depthMap = null }
+    }
+    val environmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        environmentUris = uris.distinct().take(5)
+        if (environmentUris.isNotEmpty()) notice = "${environmentUris.size} عکس محیط برای ساخت سکانس انتخاب شد."
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         audioUri = it
@@ -114,6 +119,10 @@ fun CineMakerHome() {
                                 OutlinedButton(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (imageUri == null) "＋ انتخاب عکس" else "✓ عکس انتخاب شد")
                                 }
+                                OutlinedButton(onClick = { environmentPicker.launch("image/*") }, Modifier.fillMaxWidth()) {
+                                    Text(if (environmentUris.isEmpty()) "＋ افزودن چند عکس از محیط (حداکثر ۵ عکس)" else "✓ ${environmentUris.size} عکس محیط انتخاب شد")
+                                }
+                                if (environmentUris.isNotEmpty()) Text("عکس‌ها به‌ترتیب انتخاب، به‌صورت سکانس‌های متحرک با گذار نرم وارد MP4 می‌شوند.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(onClick = { audioPicker.launch("audio/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (audioUri == null) "＋ انتخاب صدا (WAV / MP3 / M4A)" else "✓ صدا انتخاب شد")
                                 }
@@ -236,7 +245,7 @@ fun CineMakerHome() {
                                     notice = "در حال ساخت ویدئو روی گوشی…"
                                     scope.launch {
                                         try {
-                                            resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds, audioUri, preset)
+                                            resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds, audioUri, preset, environmentUris)
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
                                             notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
