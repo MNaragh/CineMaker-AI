@@ -4,6 +4,11 @@ package com.cinemaker.ai
 internal enum class CineMakerErrorCode(val code: String, val title: String) {
  INPUT_VALIDATION("CMA-1001","اعتبارسنجی ورودی"),
  CAMERA_PRESET_UNSUPPORTED("CMA-1101","حرکت دوربین پشتیبانی‌نشده"),
+ CAMERA_ORBIT_360("CMA-1110","حرکت دوربین Orbit 360"),
+ CAMERA_DOLLY_IN("CMA-1111","حرکت دوربین Dolly In"),
+ CAMERA_DOLLY_OUT("CMA-1112","حرکت دوربین Dolly Out"),
+ CAMERA_DRONE_FLY_IN("CMA-1113","حرکت دوربین Drone Fly-In"),
+ CAMERA_EPIC_ARC("CMA-1114","حرکت دوربین Epic Arc"),
  IMAGE_DECODE("CMA-1201","خواندن تصویر"),
  SUBJECT_SEGMENTATION("CMA-1301","جداسازی سوژه"),
  POSE_ANALYSIS("CMA-1302","تحلیل مفاصل و اسکلت"),
@@ -32,6 +37,11 @@ internal enum class CineMakerErrorCode(val code: String, val title: String) {
 
  companion object {
   fun resolve(stage: String, category: String): CineMakerErrorCode = when {
+   category.contains("CAMERA_ORBIT_360",true) -> CAMERA_ORBIT_360
+   category.contains("CAMERA_DOLLY_IN",true) -> CAMERA_DOLLY_IN
+   category.contains("CAMERA_DOLLY_OUT",true) -> CAMERA_DOLLY_OUT
+   category.contains("CAMERA_DRONE_FLY_IN",true) -> CAMERA_DRONE_FLY_IN
+   category.contains("CAMERA_EPIC_ARC",true) -> CAMERA_EPIC_ARC
    category.contains("CAMERA",true) -> CAMERA_PRESET_UNSUPPORTED
    category.contains("POSE",true) -> POSE_ANALYSIS
    category.contains("ACTOR_RIG",true) -> ACTOR_RIG_BUILD

@@ -79,7 +79,7 @@ object StillImageVideoExporter {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         try { CameraTrajectory.validateSingleViewPreset(preset) } catch (error: Throwable) {
-            CineMakerErrorReporter.record(context, "اعتبارسنجی حرکت دوربین", error, "CAMERA_PRESET_UNSUPPORTED")
+            CineMakerErrorReporter.record(context, "اعتبارسنجی حرکت دوربین", error, ("CAMERA_" + CameraTrajectory.pathForPreset(preset).name + "_FAILED"))
             throw error
         }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
