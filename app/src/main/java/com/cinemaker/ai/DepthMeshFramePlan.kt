@@ -20,7 +20,8 @@ internal data class DepthMeshFramePlan(
             progress: Float,
             depthScale: Float = 0.65f,
             discontinuityThreshold: Float = 0.22f,
-            sourceAspectRatio: Float = 9f / 16f
+            sourceAspectRatio: Float = 9f / 16f,
+            worldHeight: Float = 3.2f
         ): DepthMeshFramePlan {
             require(!depthBitmap.isRecycled && depthBitmap.width >= 2 && depthBitmap.height >= 2) {
                 "Depth bitmap is unavailable or too small."
@@ -42,7 +43,7 @@ internal data class DepthMeshFramePlan(
             }
             return DepthMeshFramePlan(
                 mesh = DepthSceneMeshBuilder.build(
-                    samples, columns, rows, depthScale, discontinuityThreshold, sourceAspectRatio
+                    samples, columns, rows, depthScale, discontinuityThreshold, sourceAspectRatio, worldHeight
                 ),
                 cameraPose = CameraTrajectory.sample(cameraPath, progress)
             )
