@@ -103,33 +103,42 @@ object StillImageVideoExporter {
                 onProgress(25)
             }
 
-            // Estimate a compact relative-depth field for every selected scene, entirely on-device.
-            // Depth maps are used by the MP4 renderer for subtle mesh parallax, not just preview.
-            val estimator = DepthAnythingEstimator(context)
+            // Depth estimation is an enhancement, not a hard dependency for MP4 export.
+            // If the on-device model is unavailable or one scene cannot be processed,
+            // keep the selected images and render a stable camera-only fallback.
             try {
-                bitmaps.forEachIndexed { index, sourceBitmap ->
-                    val maxSide = maxOf(sourceBitmap.width, sourceBitmap.height)
-                    val scale = minOf(1f, 512f / maxSide.toFloat())
-                    val probe = if (scale < 1f) {
-                        Bitmap.createScaledBitmap(
-                            sourceBitmap,
-                            (sourceBitmap.width * scale).toInt().coerceAtLeast(1),
-                            (sourceBitmap.height * scale).toInt().coerceAtLeast(1),
-                            true
-                        )
-                    } else sourceBitmap
-                    try {
-                        val estimated = estimator.estimate(probe)
-                        val compact = Bitmap.createScaledBitmap(estimated, 256, 256, true)
-                        if (compact !== estimated) estimated.recycle()
-                        depthMaps += compact
-                        onProgress(25 + ((index + 1) * 15 / bitmaps.size))
-                    } finally {
-                        if (probe !== sourceBitmap && !probe.isRecycled) probe.recycle()
+                val estimator = DepthAnythingEstimator(context)
+                try {
+                    bitmaps.forEachIndexed { index, sourceBitmap ->
+                        val maxSide = maxOf(sourceBitmap.width, sourceBitmap.height)
+                        val scale = minOf(1f, 512f / maxSide.toFloat())
+                        val probe = if (scale < 1f) {
+                            Bitmap.createScaledBitmap(
+                                sourceBitmap,
+                                (sourceBitmap.width * scale).toInt().coerceAtLeast(1),
+                                (sourceBitmap.height * scale).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else sourceBitmap
+                        try {
+                            val estimated = estimator.estimate(probe)
+                            val compact = Bitmap.createScaledBitmap(estimated, 256, 256, true)
+                            if (compact !== estimated) estimated.recycle()
+                            depthMaps += compact
+                            onProgress(25 + ((index + 1) * 15 / bitmaps.size))
+                        } finally {
+                            if (probe !== sourceBitmap && !probe.isRecycled) probe.recycle()
+                        }
                     }
+                } finally {
+                    estimator.close()
                 }
-            } finally {
-                estimator.close()
+            } catch (_: Exception) {
+                // A partial set of depth maps would misalign maps with scene indices.
+                // Discard it and safely render every scene without depth displacement.
+                depthMaps.forEach { if (!it.isRecycled) it.recycle() }
+                depthMaps.clear()
+                onProgress(40)
             }
         } catch (error: Throwable) {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
@@ -145,7 +154,11 @@ object StillImageVideoExporter {
         }
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("ساخت فایل خروجی در گالری ناموفق بود.")
+            ?: run {
+                bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+                depthMaps.forEach { if (!it.isRecycled) it.recycle() }
+                throw IllegalStateException("ساخت فایل خروجی در گالری ناموفق بود.")
+            }
         var tempAac: File? = null
         try {
             val selectedAudio = audioSource ?: environmentVideoSource?.takeIf { hasAudioTrack(context, it) }
