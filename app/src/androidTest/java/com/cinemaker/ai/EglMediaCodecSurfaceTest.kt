@@ -41,6 +41,22 @@ class EglMediaCodecSurfaceTest {
 
             val texture = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
             val depthBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val volumetricCube = VolumetricMesh(
+                positions = floatArrayOf(
+                    -1f,-1f,-1f, 1f,-1f,-1f, 1f,1f,-1f, -1f,1f,-1f,
+                    -1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,1f,1f
+                ),
+                triangleIndices = intArrayOf(
+                    0,2,1, 0,3,2, 4,5,6, 4,6,7,
+                    0,1,5, 0,5,4, 3,7,6, 3,6,2,
+                    0,4,7, 0,7,3, 1,2,6, 1,6,5
+                ),
+                // Per-vertex UVs exercise the textured volumetric material path.
+                uvs = floatArrayOf(
+                    0f,0f, 1f,0f, 1f,1f, 0f,1f,
+                    0f,0f, 1f,0f, 1f,1f, 0f,1f
+                )
+            )
             try {
                 val depthPixels = IntArray(64 * 64)
                 for (y in 0 until 64) for (x in 0 until 64) {
@@ -73,11 +89,23 @@ class EglMediaCodecSurfaceTest {
                         sourceAspectRatio = 1f,
                         worldHeight = 3.2f
                     )
-                    activeRenderer.renderDepthFrame(
-                        texture, plan.mesh, plan.cameraPose,
-                        frame * 1_000_000_000L / 30L,
-                        textureRevision = frame.toLong()
-                    )
+                    val presentationTimeNs = frame * 1_000_000_000L / 30L
+                    if (frame % 2 == 0) {
+                        activeRenderer.renderDepthFrame(
+                            texture, plan.mesh, plan.cameraPose,
+                            presentationTimeNs,
+                            textureRevision = frame.toLong()
+                        )
+                    } else {
+                        // Exercise a closed XYZ volume through the same real
+                        // EGL -> MediaCodec -> MP4 path, not only the depth-relief renderer.
+                        activeRenderer.renderVolumetricMesh(
+                            volumetricCube, presentationTimeNs,
+                            rotationDegrees = progress * 24f,
+                            texture = texture,
+                            textureRevision = frame.toLong()
+                        )
+                    }
 
                     // Drain encoded output while frames are being submitted. Surface
                     // input queues are bounded; waiting until all frames are rendered
@@ -175,6 +203,7 @@ class EglMediaCodecSurfaceTest {
                             var visible = 0
                             var sampled = 0
                             var totalLuma = 0L
+                            val quantizedColors = HashSet<Int>()
                             val stepX = (bitmap.width / 32).coerceAtLeast(1)
                             val stepY = (bitmap.height / 32).coerceAtLeast(1)
                             var y = 0
@@ -185,17 +214,35 @@ class EglMediaCodecSurfaceTest {
                                     val luma = (299 * android.graphics.Color.red(pixel) +
                                         587 * android.graphics.Color.green(pixel) +
                                         114 * android.graphics.Color.blue(pixel)) / 1000
-                                    if (luma > 18) visible++
+                                    if (luma > 18) {
+                                        visible++
+                                        // Quantize decoded RGB values so compression noise does
+                                        // not count as material detail. The odd 700 ms sample is
+                                        // a volumetric-texture frame in this alternating test.
+                                        val redBin = android.graphics.Color.red(pixel) shr 5
+                                        val greenBin = android.graphics.Color.green(pixel) shr 5
+                                        val blueBin = android.graphics.Color.blue(pixel) shr 5
+                                        quantizedColors += (redBin shl 6) or (greenBin shl 3) or blueBin
+                                    }
                                     totalLuma += luma
                                     sampled++
                                     x += stepX
                                 }
                                 y += stepY
                             }
+                            assertTrue("Production frame-quality gate rejected decoded frame near " + timeUs + "us.",
+                                FrameQualityGate.isAcceptable(sampled, visible, totalLuma))
                             assertTrue("Decoded frame near " + timeUs + "us is mostly black: " + visible + "/" + sampled,
                                 visible > sampled / 8)
                             assertTrue("Decoded frame near " + timeUs + "us is too dark.",
                                 totalLuma / sampled.coerceAtLeast(1) > 20L)
+                            if (timeUs == 700_000L) {
+                                assertTrue(
+                                    "Textured volumetric frame lost visible material color variation; " +
+                                        "only " + quantizedColors.size + " quantized colors survived MP4 encoding.",
+                                    quantizedColors.size > 8
+                                )
+                            }
                         } finally {
                             if (!bitmap.isRecycled) bitmap.recycle()
                         }

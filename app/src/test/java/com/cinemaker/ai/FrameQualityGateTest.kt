@@ -23,6 +23,16 @@ class FrameQualityGateTest {
     }
 
     @Test
+    fun brightButSparseFrameIsRejectedEvenWhenAverageLumaIsHigh() {
+        assertFalse(FrameQualityGate.isAcceptable(1024, 10, 200_000L))
+    }
+
+    @Test
+    fun frameAtBothQualityThresholdsPasses() {
+        assertTrue(FrameQualityGate.isAcceptable(1000, 15, 6000L))
+    }
+
+    @Test
     fun invalidSamplingCountsAreRejected() {
         assertFalse(FrameQualityGate.isAcceptable(0, 0, 0L))
         assertFalse(FrameQualityGate.isAcceptable(10, 11, 100L))

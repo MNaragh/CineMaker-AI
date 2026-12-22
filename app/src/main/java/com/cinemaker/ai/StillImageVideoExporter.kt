@@ -78,6 +78,7 @@ object StillImageVideoExporter {
         var diagnosticStage = "اعتبارسنجی ورودی‌ها"
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
+        CameraTrajectory.validateSingleViewPreset(preset)
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
         val sceneUris = if (subjectOverEnvironment) environmentSources.distinct().take(5) else (listOf(source) + environmentSources).distinct().take(6)
         require(sceneUris.size <= 6) { "حداکثر ۶ عکس برای هر صحنه مجاز است." }
@@ -102,10 +103,21 @@ object StillImageVideoExporter {
                         ?: throw IllegalArgumentException("سوژه انسانی در عکس اصلی با اطمینان کافی تشخیص داده نشد؛ عکس واضح‌تر و با پس‌زمینه ساده‌تر انتخاب کن.")
                     val sourceRig = try {
                         val summary = ActorPoseAnalyzer(context).use { it.analyze(subjectPhoto) }
-                        ActorRigModel.from(summary)
+                        require(summary.isFullBodyUsable) {
+                            "برای جان‌بخشی سوژه، بدن باید تقریباً کامل و مفاصل اصلی قابل‌تشخیص باشند."
+                        }
+                        ActorRigModel.from(summary).also { rig ->
+                            require(rig.isReadyForArticulation) {
+                                "اسکلت تشخیص‌داده‌شده برای جان‌بخشی مفصلی کیفیت کافی ندارد."
+                            }
+                        }
                     } catch (error: Exception) {
-                        CineMakerErrorReporter.record(context, "تشخیص اسکلت سوژه برای ریگ", error, "POSE_FALLBACK")
-                        ActorRigModel.from(ActorPoseSummary(emptyList(), 0))
+                        CineMakerErrorReporter.record(context, "تشخیص اسکلت سوژه برای ریگ", error, "POSE_ANALYSIS_FAILED")
+                        throw IllegalStateException(
+                            "جان‌بخشی سوژه انجام نشد؛ خروجی با سوژه ثابت جایگزین نمی‌شود. علت: " +
+                                (error.message ?: error.javaClass.simpleName),
+                            error
+                        )
                     }
                     actorLayer = ActorAnimationLayer.create(foreground, sourceRig)
                         ?: throw IllegalArgumentException("ساخت لایه مستقل سوژه ناموفق بود.")
@@ -150,9 +162,8 @@ object StillImageVideoExporter {
                 onProgress(25)
             }
 
-            // Depth estimation is an enhancement, not a hard dependency for MP4 export.
-            // If the on-device model is unavailable or one scene cannot be processed,
-            // keep the selected images and render a stable camera-only fallback.
+            // Depth is mandatory for the advertised single-view 3D export path.
+            // A camera-only downgrade must never be presented as a successful 3D render.
             diagnosticStage = "تخمین عمق صحنه"
             try {
                 val estimator = DepthAnythingEstimator(context)
@@ -184,12 +195,14 @@ object StillImageVideoExporter {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                CineMakerErrorReporter.record(context, "تخمین عمق (ادامه با حرکت دوربین بدون عمق)", error, "DEPTH_FALLBACK")
-                // A partial set of depth maps would misalign maps with scene indices.
-                // Discard it and safely render every scene without depth displacement.
-                depthMaps.forEach { if (!it.isRecycled) it.recycle() }
-                depthMaps.clear()
-                onProgress(40)
+                CineMakerErrorReporter.record(context, "تخمین عمق صحنه", error, "DEPTH_ESTIMATION_FAILED")
+                // Never continue with a 2D camera-only result when the user requested
+                // the depth-mesh pipeline. The outer cleanup releases all partial maps.
+                throw IllegalStateException(
+                    "ساخت نقشه عمق برای رندر سه‌بعدی ناموفق بود؛ خروجی دوبعدی جایگزین ساخته نشد. علت: " +
+                        (error.message ?: error.javaClass.simpleName),
+                    error
+                )
             }
         } catch (error: Throwable) {
             CineMakerErrorReporter.record(context, diagnosticStage, error, "PRE_RENDER_FAILURE")
@@ -737,7 +750,7 @@ object StillImageVideoExporter {
      * Surface-input AVC path for depth-enabled scenes. The existing Canvas compositor
      * still creates the complete frame (grade, actor, transitions and signature); EGL
      * then maps that frame onto the per-frame depth mesh before H.264 encoding.
-     * Returns false only when Surface/EGL setup fails before the muxer is opened.
+     * Setup and render failures are fatal; a 2D/YUV fallback is deliberately forbidden.
      */
     private fun renderWithSurface(
         context: Context,
@@ -755,16 +768,23 @@ object StillImageVideoExporter {
         subjectBottom: Float,
         actorMotionStyle: ActorMotionStyle,
         onProgress: (Int) -> Unit
-    ): Boolean {
+    ) {
         var session: SurfaceAvcEncoderSession? = null
         var renderer: EglOffscreenRenderer? = null
         try {
             session = SurfaceAvcEncoderSession.create(WIDTH, HEIGHT, FPS, 4_000_000)
             renderer = EglOffscreenRenderer(session.inputSurface, WIDTH, HEIGHT)
-        } catch (_: Throwable) {
+        } catch (failure: Throwable) {
             try { renderer?.close() } catch (_: Exception) {}
             try { session?.close() } catch (_: Exception) {}
-            return false
+            CineMakerErrorReporter.record(
+                context, "راه‌اندازی رندر EGL و انکودر Surface", failure, "SURFACE_RENDER_SETUP_FAILED"
+            )
+            throw IllegalStateException(
+                "راه‌اندازی رندر سه‌بعدی EGL/Surface ناموفق بود؛ خروجی دوبعدی جایگزین ساخته نمی‌شود. علت: " +
+                    (failure.message ?: failure.javaClass.simpleName),
+                failure
+            )
         }
 
         val activeSession = requireNotNull(session)
@@ -949,7 +969,6 @@ object StillImageVideoExporter {
                     if (!audioExtractor.advance()) break
                 }
             }
-            return true
         } finally {
             try { frameBitmap?.recycle() } catch (_: Exception) {}
             try { audioExtractor?.release() } catch (_: Exception) {}
@@ -960,213 +979,22 @@ object StillImageVideoExporter {
         }
     }
 
+    /**
+     * The public export path is intentionally fail-closed: every scene must have a
+     * depth map and the EGL/Surface AVC renderer must complete successfully. The
+     * legacy YUV encoder is not a silent substitute for a requested 3D export.
+     */
     private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMotionStyle: ActorMotionStyle, onProgress: (Int) -> Unit) {
-        if (depthMaps.size == bitmaps.size && depthMaps.isNotEmpty() &&
-            renderWithSurface(context, bitmaps, depthMaps, descriptor, durationSeconds, audioFile, preset,
-                motionIntensity, transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom,
-                actorMotionStyle, onProgress)
-        ) return
-        val selectedEncoder = createConfiguredVideoEncoder()
-        val encoder = selectedEncoder.codec
-        val encoderColorFormat = selectedEncoder.colorFormat
-        val encoderStride = selectedEncoder.stride
-        val encoderSliceHeight = selectedEncoder.sliceHeight
-        val muxer = MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val audioExtractor = if (audioFile != null) MediaExtractor() else null
-        var audioTrack = -1
-        var audioFormat: MediaFormat? = null
-        try {
-            if (audioExtractor != null) {
-                audioExtractor.setDataSource(audioFile!!.absolutePath)
-                for (i in 0 until audioExtractor.trackCount) {
-                    val candidate = audioExtractor.getTrackFormat(i)
-                    if (candidate.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC) {
-                        audioTrack = i
-                        audioFormat = candidate
-                        audioExtractor.selectTrack(i)
-                        break
-                    }
-                }
-                require(audioTrack >= 0 && audioFormat != null) { "فایل AAC موقت قابل خواندن نیست." }
-            }
-            var started = false
-            var videoTrack = -1
-            var muxAudioTrack = -1
-            val info = MediaCodec.BufferInfo()
-            var frameBitmap: Bitmap? = null
-            try {
-                if (audioFormat != null) muxAudioTrack = muxer.addTrack(audioFormat!!)
-                frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(frameBitmap)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        paint.colorFilter = CINEMATIC_COLOR_FILTER
-                // Reuse frame conversion and mesh buffers across all encoded frames.
-                // This avoids allocating several megabytes per frame on mid-range phones.
-                val framePixels = IntArray(WIDTH * HEIGHT)
-                val yuvSize = encoderStride.toLong() * encoderSliceHeight.toLong() * 3L / 2L
-                require(yuvSize in 1..Int.MAX_VALUE.toLong()) { "ابعاد بافر YUV انکودر معتبر نیست." }
-                val yuvBuffer = ByteArray(yuvSize.toInt())
-                val meshVertices = FloatArray(33 * 33 * 2)
-                val actorMeshVertices = FloatArray(33 * 33 * 2)
-                val depthFields = depthMaps.map { buildDepthGrid(it) }
-                // Scale parallax conservatively per scene. Flat/uncertain depth maps receive
-                // less displacement, reducing the chance of face and object deformation.
-                val depthStrengths = depthFields.map { field ->
-                    val span = (field.maxOrNull() ?: 0.5f) - (field.minOrNull() ?: 0.5f)
-                    (0.10f + span.coerceIn(0f, 1f) * 0.14f).coerceIn(0.10f, 0.24f)
-                }
-                val total = FPS * durationSeconds
-                var frame = 0
-                var videoSamples = 0
-                var firstFrameRenderError: RuntimeException? = null
-                // Latch the safe renderer after a failure; alternating renderers can flash.
-                var emergencyRendererLatched = false
-                var inputEnded = false
-                var outputEnded = false
-                while (!outputEnded) {
-                    if (frame < total) {
-                        val index = encoder.dequeueInputBuffer(10_000)
-                        if (index >= 0) {
-                            val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
-                            input.clear()
-                            if (emergencyRendererLatched) {
-                                drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
-                            } else {
-                                try {
-                                    drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
-                                } catch (renderError: RuntimeException) {
-                                    if (firstFrameRenderError == null) firstFrameRenderError = renderError
-                                    emergencyRendererLatched = true
-                                    drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
-                                }
-                            }
-                            // Fade-to-black intentionally makes the first/last frames black.
-                            // Validate representative visible portions, not transition endpoints.
-                            if (frame == total / 10 || frame == total / 2 || frame == (total * 9) / 10) {
-                                try {
-                                    requireVisibleImage(frameBitmap, "فریم خروجی")
-                                } catch (renderError: IllegalStateException) {
-                                    // Recover from a failed mesh/camera draw before sending a black
-                                    // frame to the encoder. The decoded source was validated earlier.
-                                    drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
-                                    try {
-                                        requireVisibleImage(frameBitmap, "فریم بازیابی‌شده")
-                                    } catch (recoveryError: IllegalStateException) {
-                                        val sourceSummary = bitmaps.mapIndexed { sourceIndex, bitmap ->
-                                            "$sourceIndex:${bitmap.width}x${bitmap.height},recycled=${bitmap.isRecycled}"
-                                        }.joinToString("; ")
-                                        val originalCause = firstFrameRenderError ?: renderError
-                                        throw IllegalStateException(
-                                            "فریم خروجی پس از رندر عادی و مسیر بازیابی همچنان سیاه است. " +
-                                                "شماره فریم: $frame از $total؛ زمان: ${frame * 1000 / FPS}ms؛ " +
-                                                "پریست: $preset؛ انتقال: $transitionStyle؛ شدت حرکت: $motionIntensity؛ " +
-                                                "تعداد تصاویر مبنا: ${bitmaps.size}؛ ابعاد تصاویر: [$sourceSummary]. " +
-                                                "خطای مسیر بازیابی: ${recoveryError.message ?: recoveryError.javaClass.simpleName}",
-                                            originalCause
-                                        )
-                                    }
-                                }
-                            }
-                            val frameBytes = toYuv420(
-                                frameBitmap, framePixels, yuvBuffer, encoderColorFormat,
-                                encoderStride, encoderSliceHeight
-                            )
-                            check(input.remaining() >= frameBytes.size) {
-                                "بافر ورودی انکودر برای فریم کامل کافی نیست؛ ساخت ویدئو متوقف شد."
-                            }
-                            input.put(frameBytes)
-                            encoder.queueInputBuffer(index, 0, frameBytes.size, frame * 1_000_000L / FPS, 0)
-                            frame++
-                            if (frame % 6 == 0 || frame == total) {
-                                onProgress((frame * 100) / total)
-                            }
-                        }
-                    } else if (!inputEnded) {
-                        val index = encoder.dequeueInputBuffer(10_000)
-                        if (index >= 0) {
-                            encoder.queueInputBuffer(index, 0, 0, total * 1_000_000L / FPS, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputEnded = true
-                        }
-                    }
-                    val outputIndex = encoder.dequeueOutputBuffer(info, 10_000)
-                    when {
-                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            videoTrack = muxer.addTrack(encoder.outputFormat)
-                            muxer.start()
-                            started = true
-                        }
-                        outputIndex >= 0 -> {
-                            val output = encoder.getOutputBuffer(outputIndex)
-                            if (info.size > 0 && output != null &&
-                                (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
-                            ) {
-                                check(started && videoTrack >= 0) { "فرمت ویدئو آماده نشد." }
-                                check(info.offset >= 0 && info.size >= 0 &&
-                                    info.offset.toLong() + info.size.toLong() <= output.capacity().toLong()
-                                ) { "بافر خروجی انکودر محدوده معتبر ندارد." }
-                                videoSamples++
-                                output.position(info.offset)
-                                output.limit(info.offset + info.size)
-                                muxer.writeSampleData(videoTrack, output, info)
-                            }
-                            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputEnded = true
-                            encoder.releaseOutputBuffer(outputIndex, false)
-                        }
-                    }
-                }
-                firstFrameRenderError?.let { renderError ->
-                    CineMakerErrorReporter.record(
-                        context,
-                        "رندر فریم (ادامه با مسیر بازیابی ایمن)",
-                        renderError,
-                        "FRAME_RENDER_FALLBACK"
-                    )
-                }
-                check(started && videoTrack >= 0) { "انکودر هیچ ترک ویدئویی تولید نکرد." }
-                check(videoSamples >= (total * 0.90f).toInt()) {
-                    "تعداد فریم‌های رمزگذاری‌شده کمتر از حد قابل‌قبول است؛ فایل منتشر نمی‌شود."
-                }
-                if (audioExtractor != null && muxAudioTrack >= 0) {
-                    val maxInput = if (audioFormat!!.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
-                        audioFormat!!.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(64 * 1024) else 1024 * 1024
-                    val buffer = java.nio.ByteBuffer.allocateDirect(maxInput.coerceAtMost(4 * 1024 * 1024))
-                    val audioInfo = MediaCodec.BufferInfo()
-                    val maxDurationUs = durationSeconds * 1_000_000L
-                    while (true) {
-                        buffer.clear()
-                        val size = audioExtractor.readSampleData(buffer, 0)
-                        if (size < 0) break
-                        val pts = audioExtractor.sampleTime
-                        if (pts < 0 || pts >= maxDurationUs) break
-                        audioInfo.set(0, size, pts, audioExtractor.sampleFlags)
-                        buffer.position(0)
-                        buffer.limit(size)
-                        muxer.writeSampleData(muxAudioTrack, buffer, audioInfo)
-                        if (!audioExtractor.advance()) break
-                    }
-                }
-            } finally {
-                frameBitmap?.recycle()
-                try { audioExtractor?.release() } catch (_: Exception) {}
-                try { encoder.stop() } catch (_: Exception) {}
-                encoder.release()
-                if (started) try { muxer.stop() } catch (_: Exception) {}
-                muxer.release()
-            }
-        } catch (e: Throwable) {
-            try { encoder.release() } catch (_: Exception) {}
-            try { audioExtractor?.release() } catch (_: Exception) {}
-            try { muxer.release() } catch (_: Exception) {}
-            throw e
+        require(depthMaps.size == bitmaps.size && depthMaps.isNotEmpty()) {
+            "Depth maps must be available for every scene before 3D export."
         }
+        renderWithSurface(
+            context, bitmaps, depthMaps, descriptor, durationSeconds, audioFile, preset,
+            motionIntensity, transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom,
+            actorMotionStyle, onProgress
+        )
     }
 
-    /**
-     * Deterministic offline camera language.
-     * Camera paths drive a depth-warped 2.5D image mesh. This adds relative-depth parallax
-     * to the MP4, but it is not full volumetric reconstruction or a true 3D camera orbit.
-     * Every path is eased and kept inside a crop-safe frame.
-     */
     private data class CameraMove(
         val zoomStart: Float,
         val zoomEnd: Float,
@@ -1238,7 +1066,7 @@ object StillImageVideoExporter {
             aspect < 0.72f -> "Cinematic Push-In"
             aspect > 1.55f && depthRange > 0.18f -> "Cinematic · Parallax Sweep"
             aspect > 1.55f -> "Outdoor · Tracking Shot"
-            depthRange > 0.30f -> "Cinematic · Orbit Arc"
+            depthRange > 0.30f -> "Epic Shot"
             depthRange > 0.16f -> "Cinematic · S-Curve"
             else -> "Indoor · Dolly In"
         }

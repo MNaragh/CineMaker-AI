@@ -48,6 +48,12 @@ class EglOffscreenRenderer(
     private var depthIndexBuffer: ShortBuffer? = null
     private var depthVertexCapacity = 0
     private var depthIndexCapacity = 0
+    // Reuse native direct buffers across volumetric frames. Allocating direct
+    // buffers per frame creates avoidable native-memory pressure and GC stalls.
+    private var volumeVertexBuffer: FloatBuffer? = null
+    private var volumeIndexBuffer: ShortBuffer? = null
+    private var volumeVertexCapacity = 0
+    private var volumeIndexCapacity = 0
 
     init {
         require(width > 0 && height > 0) { "Render dimensions must be positive." }
@@ -94,6 +100,141 @@ class EglOffscreenRenderer(
 
         checkGl("draw frame")
         checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs), "eglPresentationTimeANDROID")
+        checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers")
+    }
+
+
+    /**
+     * Renders a validated closed volumetric surface to the encoder Surface.
+     * Unlike a depth-relief grid, this path consumes independent XYZ vertices
+     * and indexed front/side/rear triangles with depth-tested perspective.
+     */
+    internal fun renderVolumetricMesh(
+        mesh: VolumetricMesh,
+        presentationTimeNs: Long,
+        rotationDegrees: Float = 0f,
+        texture: Bitmap? = null,
+        textureRevision: Long = 0L
+    ) {
+        check(!closed) { "Renderer is closed." }
+        require(presentationTimeNs >= 0L) { "Presentation timestamp cannot be negative." }
+        mesh.validate(requireClosedSurface = true)
+        require(mesh.vertexCount <= 65536) { "Volumetric mesh exceeds GLES2 index capacity." }
+        require(texture == null || (!texture.isRecycled && mesh.uvs != null)) {
+            "A volumetric texture requires a live Bitmap and one UV pair per vertex."
+        }
+        checkEgl(EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context), "eglMakeCurrent")
+
+        val textured = texture != null
+        val floatsPerVertex = if (textured) 5 else 6
+        val requiredVertexFloats = mesh.vertexCount * floatsPerVertex
+        if (volumeVertexBuffer == null || volumeVertexCapacity < requiredVertexFloats) {
+            volumeVertexCapacity = requiredVertexFloats
+            volumeVertexBuffer = ByteBuffer.allocateDirect(volumeVertexCapacity * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        }
+        val interleaved = requireNotNull(volumeVertexBuffer).apply { clear() }
+        for (vertex in 0 until mesh.vertexCount) {
+            val offset = vertex * 3
+            interleaved.put(mesh.positions[offset])
+            interleaved.put(mesh.positions[offset + 1])
+            interleaved.put(mesh.positions[offset + 2])
+            if (textured) {
+                val uv = requireNotNull(mesh.uvs)
+                interleaved.put(uv[vertex * 2])
+                interleaved.put(uv[vertex * 2 + 1])
+            } else {
+                interleaved.put(0.92f)
+                interleaved.put(0.68f)
+                interleaved.put(0.34f)
+            }
+        }
+        interleaved.position(0)
+        if (volumeIndexBuffer == null || volumeIndexCapacity < mesh.triangleIndices.size) {
+            volumeIndexCapacity = mesh.triangleIndices.size
+            volumeIndexBuffer = ByteBuffer.allocateDirect(volumeIndexCapacity * 2)
+                .order(ByteOrder.nativeOrder()).asShortBuffer()
+        }
+        val indices = requireNotNull(volumeIndexBuffer).apply { clear() }
+        mesh.triangleIndices.forEach { indices.put(it.toShort()) }
+        indices.position(0)
+
+        if (textured) {
+            if (texturedProgram == 0) initializeTexturedProgram()
+            if (textureId == 0) {
+                val ids = IntArray(1)
+                GLES20.glGenTextures(1, ids, 0)
+                textureId = ids[0]
+                check(textureId != 0) { "Unable to allocate volumetric material texture." }
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            if (uploadedTexture !== texture || uploadedTextureRevision != textureRevision) {
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, requireNotNull(texture), 0)
+                uploadedTexture = texture
+                uploadedTextureRevision = textureRevision
+            }
+        }
+
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glCullFace(GLES20.GL_BACK)
+        GLES20.glClearColor(0.012f, 0.016f, 0.025f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val projection = Matrix4.perspective(48f, width.toFloat() / height, 0.1f, 30f)
+        val view = Matrix4.lookAt(0f, 0.25f, 5.2f, 0f, 0f, 0f, 0f, 1f, 0f)
+        val model = Matrix4.multiply(Matrix4.rotationY(rotationDegrees), Matrix4.rotationX(-8f))
+        val mvp = Matrix4.multiply(Matrix4.multiply(projection, view), model)
+
+        if (textured) {
+            GLES20.glUseProgram(texturedProgram)
+            val position = GLES20.glGetAttribLocation(texturedProgram, "aPosition")
+            val uvLocation = GLES20.glGetAttribLocation(texturedProgram, "aTexCoord")
+            val matrix = GLES20.glGetUniformLocation(texturedProgram, "uMvp")
+            val sampler = GLES20.glGetUniformLocation(texturedProgram, "uTexture")
+            check(position >= 0 && uvLocation >= 0 && matrix >= 0 && sampler >= 0) {
+                "Volumetric material shader is missing a required input."
+            }
+            GLES20.glUniformMatrix4fv(matrix, 1, false, mvp, 0)
+            GLES20.glUniform1i(sampler, 0)
+            GLES20.glEnableVertexAttribArray(position)
+            GLES20.glEnableVertexAttribArray(uvLocation)
+            interleaved.position(0)
+            GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, 20, interleaved)
+            interleaved.position(3)
+            GLES20.glVertexAttribPointer(uvLocation, 2, GLES20.GL_FLOAT, false, 20, interleaved)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.triangleIndices.size,
+                GLES20.GL_UNSIGNED_SHORT, indices)
+            GLES20.glDisableVertexAttribArray(position)
+            GLES20.glDisableVertexAttribArray(uvLocation)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        } else {
+            GLES20.glUseProgram(program)
+            GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+            GLES20.glEnableVertexAttribArray(positionLocation)
+            GLES20.glEnableVertexAttribArray(colorLocation)
+            interleaved.position(0)
+            GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
+            interleaved.position(3)
+            GLES20.glVertexAttribPointer(colorLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.triangleIndices.size,
+                GLES20.GL_UNSIGNED_SHORT, indices)
+            GLES20.glDisableVertexAttribArray(positionLocation)
+            GLES20.glDisableVertexAttribArray(colorLocation)
+        }
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glUseProgram(0)
+
+        checkGl("draw volumetric mesh")
+        checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs),
+            "eglPresentationTimeANDROID")
         checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers")
     }
 
@@ -390,6 +531,10 @@ class EglOffscreenRenderer(
         depthIndexBuffer = null
         depthVertexCapacity = 0
         depthIndexCapacity = 0
+        volumeVertexBuffer = null
+        volumeIndexBuffer = null
+        volumeVertexCapacity = 0
+        volumeIndexCapacity = 0
         eglSurface = EGL14.EGL_NO_SURFACE
         context = EGL14.EGL_NO_CONTEXT
         display = EGL14.EGL_NO_DISPLAY

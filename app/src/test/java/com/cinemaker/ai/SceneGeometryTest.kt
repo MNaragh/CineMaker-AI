@@ -52,6 +52,19 @@ class SceneGeometryTest {
         assertTrue(mesh.indices.all { it in 0..8 })
     }
 
+    @Test
+    fun depthValuesAreClampedToFiniteSceneDisplacement() {
+        val mesh = DepthSceneMeshBuilder.build(floatArrayOf(-2f, 2f, -1f, 3f), 2, 2, depthScale = 0.8f)
+        assertEquals(-0.4f, mesh.positions[2], 0.0001f)
+        assertEquals(0.4f, mesh.positions[5], 0.0001f)
+        assertTrue(mesh.positions.all { it.isFinite() })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonFiniteDepthSamples() {
+        DepthSceneMeshBuilder.build(floatArrayOf(0f, Float.NaN, 0f, 1f), 2, 2)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsDepthMapWithWrongSampleCount() {
         DepthSceneMeshBuilder.build(FloatArray(5), 3, 3)
@@ -66,6 +79,22 @@ class SceneGeometryTest {
     }
 
     @Test
+    fun singleViewExportRejectsOrbitUntilHiddenSurfacesExist() {
+        listOf("Orbit 360°", "Orbit 360", "Dynamic · Orbit Chase",
+            "Dynamic · Rapid Orbit Chase", "Cinematic · Orbit Arc").forEach { preset ->
+            try {
+                CameraTrajectory.validateSingleViewPreset(preset)
+                throw AssertionError("Single-view 360 orbit alias must not be advertised: $preset")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("سطوح پنهان"))
+            }
+        }
+        listOf("Epic Shot", "Drone Fly-In", "Earth Zoom-Out").forEach {
+            CameraTrajectory.validateSingleViewPreset(it)
+        }
+    }
+
+    @Test
     fun orbitCameraMovesAroundWorldOriginAndClosesLoop() {
         val start = CameraTrajectory.sample(CameraPath.ORBIT_360, 0f)
         val middle = CameraTrajectory.sample(CameraPath.ORBIT_360, 0.25f)
@@ -73,6 +102,26 @@ class SceneGeometryTest {
         assertNotEquals(start.eyeX, middle.eyeX)
         assertEquals(start.eyeX, end.eyeX, 0.0001f)
         assertEquals(start.eyeZ, end.eyeZ, 0.0001f)
+    }
+
+    @Test
+    fun supportedCameraPathsRemainFiniteAndContinuousAcrossTheShot() {
+        listOf(CameraPath.DOLLY_IN, CameraPath.DOLLY_OUT, CameraPath.DRONE_FLY_IN, CameraPath.EPIC_ARC).forEach { path ->
+            var previous = CameraTrajectory.sample(path, 0f)
+            for (step in 1..100) {
+                val current = CameraTrajectory.sample(path, step / 100f)
+                val values = listOf(current.eyeX, current.eyeY, current.eyeZ,
+                    current.targetX, current.targetY, current.targetZ)
+                assertTrue(values.all { it.isFinite() })
+                val delta = kotlin.math.sqrt(
+                    (current.eyeX - previous.eyeX) * (current.eyeX - previous.eyeX) +
+                    (current.eyeY - previous.eyeY) * (current.eyeY - previous.eyeY) +
+                    (current.eyeZ - previous.eyeZ) * (current.eyeZ - previous.eyeZ)
+                )
+                assertTrue("Camera path $path has a discontinuity at step $step: $delta", delta < 0.25f)
+                previous = current
+            }
+        }
     }
 
     @Test
