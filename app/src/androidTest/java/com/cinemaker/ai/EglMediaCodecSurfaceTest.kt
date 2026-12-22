@@ -192,6 +192,8 @@ class EglMediaCodecSurfaceTest {
                                 }
                                 y += stepY
                             }
+                            assertTrue("Production frame-quality gate rejected decoded frame near " + timeUs + "us.",
+                                FrameQualityGate.isAcceptable(sampled, visible, totalLuma))
                             assertTrue("Decoded frame near " + timeUs + "us is mostly black: " + visible + "/" + sampled,
                                 visible > sampled / 8)
                             assertTrue("Decoded frame near " + timeUs + "us is too dark.",

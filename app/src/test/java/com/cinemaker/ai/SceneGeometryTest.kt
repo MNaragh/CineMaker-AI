@@ -52,6 +52,19 @@ class SceneGeometryTest {
         assertTrue(mesh.indices.all { it in 0..8 })
     }
 
+    @Test
+    fun depthValuesAreClampedToFiniteSceneDisplacement() {
+        val mesh = DepthSceneMeshBuilder.build(floatArrayOf(-2f, 2f, -1f, 3f), 2, 2, depthScale = 0.8f)
+        assertEquals(-0.4f, mesh.positions[2], 0.0001f)
+        assertEquals(0.4f, mesh.positions[5], 0.0001f)
+        assertTrue(mesh.positions.all { it.isFinite() })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonFiniteDepthSamples() {
+        DepthSceneMeshBuilder.build(floatArrayOf(0f, Float.NaN, 0f, 1f), 2, 2)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsDepthMapWithWrongSampleCount() {
         DepthSceneMeshBuilder.build(FloatArray(5), 3, 3)
@@ -67,13 +80,18 @@ class SceneGeometryTest {
 
     @Test
     fun singleViewExportRejectsOrbitUntilHiddenSurfacesExist() {
-        try {
-            CameraTrajectory.validateSingleViewPreset("Orbit 360°")
-            throw AssertionError("Single-view 360 orbit must not be advertised as supported.")
-        } catch (expected: IllegalArgumentException) {
-            assertTrue(expected.message.orEmpty().contains("سطوح پنهان"))
+        listOf("Orbit 360°", "Orbit 360", "Dynamic · Orbit Chase",
+            "Dynamic · Rapid Orbit Chase", "Cinematic · Orbit Arc").forEach { preset ->
+            try {
+                CameraTrajectory.validateSingleViewPreset(preset)
+                throw AssertionError("Single-view 360 orbit alias must not be advertised: $preset")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("سطوح پنهان"))
+            }
         }
-        CameraTrajectory.validateSingleViewPreset("Epic Shot")
+        listOf("Epic Shot", "Drone Fly-In", "Earth Zoom-Out").forEach {
+            CameraTrajectory.validateSingleViewPreset(it)
+        }
     }
 
     @Test

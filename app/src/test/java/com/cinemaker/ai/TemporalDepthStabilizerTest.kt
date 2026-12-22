@@ -30,6 +30,24 @@ class TemporalDepthStabilizerTest {
         assertEquals(0.9f, result[0], 0.0001f)
     }
 
+    @Test
+    fun agreementIsClampedAndHistoryNeverExceedsConfiguredWeight() {
+        val result = TemporalDepthStabilizer.smooth(
+            floatArrayOf(0f, 1f), floatArrayOf(1f, 0f), floatArrayOf(2f, -1f), 0.9f
+        )
+        assertArrayEquals(floatArrayOf(0.1f, 0.9f), result, 0.0001f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonFiniteAgreement() {
+        TemporalDepthStabilizer.smooth(null, floatArrayOf(0.5f), floatArrayOf(Float.NaN))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsExcessiveHistoryWeight() {
+        TemporalDepthStabilizer.smooth(floatArrayOf(0.5f), floatArrayOf(0.6f), floatArrayOf(1f), 0.95f)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsMismatchedAgreementDimensions() {
         TemporalDepthStabilizer.smooth(null, floatArrayOf(0.1f, 0.2f), floatArrayOf(1f))

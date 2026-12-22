@@ -768,16 +768,23 @@ object StillImageVideoExporter {
         subjectBottom: Float,
         actorMotionStyle: ActorMotionStyle,
         onProgress: (Int) -> Unit
-    ): Boolean {
+    ) {
         var session: SurfaceAvcEncoderSession? = null
         var renderer: EglOffscreenRenderer? = null
         try {
             session = SurfaceAvcEncoderSession.create(WIDTH, HEIGHT, FPS, 4_000_000)
             renderer = EglOffscreenRenderer(session.inputSurface, WIDTH, HEIGHT)
-        } catch (_: Throwable) {
+        } catch (failure: Throwable) {
             try { renderer?.close() } catch (_: Exception) {}
             try { session?.close() } catch (_: Exception) {}
-            return false
+            CineMakerErrorReporter.record(
+                context, "راه‌اندازی رندر EGL و انکودر Surface", failure, "SURFACE_RENDER_SETUP_FAILED"
+            )
+            throw IllegalStateException(
+                "راه‌اندازی رندر سه‌بعدی EGL/Surface ناموفق بود؛ خروجی دوبعدی جایگزین ساخته نمی‌شود. علت: " +
+                    (failure.message ?: failure.javaClass.simpleName),
+                failure
+            )
         }
 
         val activeSession = requireNotNull(session)
@@ -962,7 +969,6 @@ object StillImageVideoExporter {
                     if (!audioExtractor.advance()) break
                 }
             }
-            return true
         } finally {
             try { frameBitmap?.recycle() } catch (_: Exception) {}
             try { audioExtractor?.release() } catch (_: Exception) {}
@@ -974,11 +980,15 @@ object StillImageVideoExporter {
     }
 
     private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMotionStyle: ActorMotionStyle, onProgress: (Int) -> Unit) {
-        if (depthMaps.size == bitmaps.size && depthMaps.isNotEmpty() &&
-            renderWithSurface(context, bitmaps, depthMaps, descriptor, durationSeconds, audioFile, preset,
-                motionIntensity, transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom,
-                actorMotionStyle, onProgress)
-        ) return
+        require(depthMaps.size == bitmaps.size && depthMaps.isNotEmpty()) {
+            "Depth maps must be available for every scene before 3D export."
+        }
+        renderWithSurface(
+            context, bitmaps, depthMaps, descriptor, durationSeconds, audioFile, preset,
+            motionIntensity, transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom,
+            actorMotionStyle, onProgress
+        )
+        return
         val selectedEncoder = createConfiguredVideoEncoder()
         val encoder = selectedEncoder.codec
         val encoderColorFormat = selectedEncoder.colorFormat
