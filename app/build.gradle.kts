@@ -12,27 +12,28 @@ android {
         targetSdk = 35
         versionCode = 9
         versionName = "0.9.0"
-
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    // Explicitly configure and attach the debug signing config to the debug variant.
-    // v1 is retained for older Android package installers; v2 remains enabled.
+
+    // CI-generated dedicated debug key. Do not use this key for production releases.
     signingConfigs {
-        getByName("debug") {
+        create("ciDebug") {
+            storeFile = file("ci-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
             enableV1Signing = true
             enableV2Signing = true
         }
     }
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("ciDebug")
         }
     }
 }
