@@ -22,6 +22,13 @@ android {
         jvmTarget = "17"
     }
     buildFeatures { compose = true }
+    // Sign debug APK with both legacy v1 and modern v2 schemes for installer compatibility.
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
