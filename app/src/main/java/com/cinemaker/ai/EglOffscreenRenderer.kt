@@ -97,7 +97,7 @@ class EglOffscreenRenderer(
      * The mesh is a single-view depth reconstruction, not hidden-surface/volumetric 3D.
      * Bitmap ownership remains with the caller. All GL work stays on this renderer thread.
      */
-    fun renderDepthFrame(
+    internal fun renderDepthFrame(
         source: Bitmap,
         mesh: DepthSceneMesh,
         cameraPose: CameraPose,
@@ -142,7 +142,7 @@ class EglOffscreenRenderer(
         interleaved.position(0)
         val indexBuffer = ByteBuffer.allocateDirect(mesh.indices.size * 2)
             .order(ByteOrder.nativeOrder()).asShortBuffer()
-        mesh.indices.forEach { indexBuffer.put(index.toShort()) }
+        mesh.indices.forEach { indexBuffer.put(it.toShort()) }
         indexBuffer.position(0)
 
         GLES20.glViewport(0, 0, width, height)
