@@ -9,6 +9,8 @@ package com.cinemaker.ai
 internal data class DepthSceneMesh(
     val positions: FloatArray,
     val indices: IntArray,
+    /** Top-left-origin UVs matching the source photo's bitmap coordinates. */
+    val textureCoordinates: FloatArray,
     val columns: Int,
     val rows: Int
 ) {
@@ -33,6 +35,7 @@ internal object DepthSceneMeshBuilder {
         require(depth.all { it.isFinite() }) { "Depth map contains non-finite samples." }
 
         val positions = FloatArray(columns * rows * 3)
+        val textureCoordinates = FloatArray(columns * rows * 2)
         for (y in 0 until rows) for (x in 0 until columns) {
             val i = y * columns + x
             val normalizedDepth = depth[i].coerceIn(0f, 1f)
@@ -40,6 +43,9 @@ internal object DepthSceneMeshBuilder {
             positions[offset] = x.toFloat() / (columns - 1) * 2f - 1f
             positions[offset + 1] = 1f - y.toFloat() / (rows - 1) * 2f
             positions[offset + 2] = (normalizedDepth - 0.5f) * depthScale
+            val uvOffset = i * 2
+            textureCoordinates[uvOffset] = x.toFloat() / (columns - 1)
+            textureCoordinates[uvOffset + 1] = y.toFloat() / (rows - 1)
         }
 
         val indices = ArrayList<Int>((columns - 1) * (rows - 1) * 6)
@@ -56,6 +62,6 @@ internal object DepthSceneMeshBuilder {
                 indices.add(b); indices.add(c); indices.add(d)
             }
         }
-        return DepthSceneMesh(positions, indices.toIntArray(), columns, rows)
+        return DepthSceneMesh(positions, indices.toIntArray(), textureCoordinates, columns, rows)
     }
 }
