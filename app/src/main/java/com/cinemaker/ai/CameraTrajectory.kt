@@ -1,0 +1,44 @@
+package com.cinemaker.ai
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** World-space camera pose for deterministic, time-continuous cinematic paths. */
+internal data class CameraPose(
+    val eyeX: Float, val eyeY: Float, val eyeZ: Float,
+    val targetX: Float, val targetY: Float, val targetZ: Float
+)
+
+internal enum class CameraPath { ORBIT_360, DOLLY_IN, DRONE_FLY_IN, EPIC_ARC }
+
+internal object CameraTrajectory {
+    fun sample(path: CameraPath, progress: Float): CameraPose {
+        require(progress.isFinite()) { "Camera progress must be finite." }
+        val t = progress.coerceIn(0f, 1f)
+        return when (path) {
+            CameraPath.ORBIT_360 -> {
+                val angle = (2.0 * PI * t).toFloat()
+                CameraPose(
+                    eyeX = 4.2f * sin(angle), eyeY = 1.15f + 0.22f * sin(angle * 2f),
+                    eyeZ = 4.2f * cos(angle), targetX = 0f, targetY = 0.15f, targetZ = 0f
+                )
+            }
+            CameraPath.DOLLY_IN -> CameraPose(
+                0f, 1.05f, 6.0f - 2.2f * t, 0f, 0.1f, 0f
+            )
+            CameraPath.DRONE_FLY_IN -> CameraPose(
+                0.15f * sin(t * PI.toFloat()), 4.8f - 3.2f * t, 7.0f - 3.0f * t,
+                0f, 0.1f, 0f
+            )
+            CameraPath.EPIC_ARC -> {
+                val angle = (-0.62f + 1.24f * t)
+                CameraPose(
+                    4.8f * sin(angle), 1.0f + 1.15f * sin(PI.toFloat() * t),
+                    4.8f * cos(angle) - 0.7f * t,
+                    0f, 0.15f, 0f
+                )
+            }
+        }
+    }
+}
