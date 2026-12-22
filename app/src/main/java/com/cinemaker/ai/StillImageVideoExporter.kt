@@ -165,7 +165,7 @@ object StillImageVideoExporter {
         var tempAac: File? = null
         try {
             val selectedAudio = audioSource ?: environmentVideoSource?.takeIf { hasAudioTrack(context, it) }
-            if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio)
+            if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio, durationSeconds)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
                 render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f)) { encoded ->
@@ -260,7 +260,7 @@ object StillImageVideoExporter {
         }
     }
     /** Decodes source audio (including WAV/PCM) and encodes AAC-LC into a temporary M4A container. */
-    private fun transcodeAudioToAac(context: Context, source: Uri): File {
+    private fun transcodeAudioToAac(context: Context, source: Uri, maxDurationSeconds: Int): File {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         var encoder: MediaCodec? = null
@@ -317,14 +317,23 @@ object StillImageVideoExporter {
                     if (inIndex >= 0) {
                         val inBuffer = decoder.getInputBuffer(inIndex)!!
                         inBuffer.clear()
-                        val size = extractor.readSampleData(inBuffer, 0)
-                        if (size < 0) {
-                            decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        val sampleTimeUs = extractor.sampleTime
+                        val maxDurationUs = maxDurationSeconds.coerceAtLeast(1) * 1_000_000L
+                        if (sampleTimeUs < 0 || sampleTimeUs >= maxDurationUs) {
+                            // Stop decoding once the selected video duration is covered.
+                            // This avoids converting minutes of audio for a short MP4.
+                            decoder.queueInputBuffer(inIndex, 0, 0, maxDurationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             extractorDone = true
                         } else {
-                            val pts = extractor.sampleTime.coerceAtLeast(0)
-                            decoder.queueInputBuffer(inIndex, 0, size, pts, extractor.sampleFlags)
-                            extractor.advance()
+                            val size = extractor.readSampleData(inBuffer, 0)
+                            if (size < 0) {
+                                decoder.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                extractorDone = true
+                            } else {
+                                val pts = sampleTimeUs.coerceAtLeast(0)
+                                decoder.queueInputBuffer(inIndex, 0, size, pts, extractor.sampleFlags)
+                                extractor.advance()
+                            }
                         }
                     }
                 }
