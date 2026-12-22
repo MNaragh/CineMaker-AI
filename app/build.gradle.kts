@@ -12,7 +12,7 @@ android {
         targetSdk = 35
         versionCode = 9
         versionName = "0.9.0"
-        buildConfigField("String", "CINEMAKER_API_BASE_URL", "\"\"")
+
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
