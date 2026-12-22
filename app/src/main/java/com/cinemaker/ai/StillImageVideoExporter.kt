@@ -490,12 +490,28 @@ object StillImageVideoExporter {
         val grid = 32
         val pixels = IntArray(depthMap.width * depthMap.height)
         depthMap.getPixels(pixels, 0, depthMap.width, 0, 0, depthMap.width, depthMap.height)
-        return FloatArray((grid + 1) * (grid + 1)) { index ->
+        val raw = FloatArray((grid + 1) * (grid + 1)) { index ->
             val x = index % (grid + 1)
             val y = index / (grid + 1)
             val px = (x.toFloat() / grid * (depthMap.width - 1)).toInt().coerceIn(0, depthMap.width - 1)
             val py = (y.toFloat() / grid * (depthMap.height - 1)).toInt().coerceIn(0, depthMap.height - 1)
             ((pixels[py * depthMap.width + px] ushr 24) and 0xFF) / 255f
+        }
+        // A small 3x3 neighborhood filter suppresses isolated depth spikes that can
+        // otherwise create visible ripples or tearing along faces and thin edges.
+        return FloatArray(raw.size) { index ->
+            val x = index % (grid + 1)
+            val y = index / (grid + 1)
+            var sum = 0f
+            var weight = 0f
+            for (dy in -1..1) for (dx in -1..1) {
+                val nx = (x + dx).coerceIn(0, grid)
+                val ny = (y + dy).coerceIn(0, grid)
+                val w = if (dx == 0 && dy == 0) 4f else if (dx == 0 || dy == 0) 2f else 1f
+                sum += raw[ny * (grid + 1) + nx] * w
+                weight += w
+            }
+            sum / weight
         }
     }
 
