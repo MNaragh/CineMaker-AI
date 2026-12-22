@@ -36,11 +36,9 @@ class SceneGeometryTest {
         assertEquals(compact.textureCoordinates.toList(), cinematic.textureCoordinates.toList())
     }
 
-    @Test
+    @Test(expected = IllegalArgumentException::class)
     fun invalidWorldHeightIsRejected() {
-        assertFailsWith<IllegalArgumentException> {
-            DepthSceneMeshBuilder.build(FloatArray(4), 2, 2, worldHeight = 0f)
-        }
+        DepthSceneMeshBuilder.build(FloatArray(4), 2, 2, worldHeight = 0f)
     }
 
     @Test
