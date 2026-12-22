@@ -235,6 +235,8 @@ object StillImageVideoExporter {
                     onProgress(40 + (encoded * 58 / 100))
                 }
             }
+            // Mandatory quality gate: do not publish a black, truncated, or unreadable MP4.
+            verifyMp4Output(context, uri, durationSeconds)
             val publishedRows = resolver.update(
                 uri,
                 ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
@@ -347,6 +349,55 @@ object StillImageVideoExporter {
         }
     }
 
+    /** Reject empty or fully black decoded images before encoding. */
+    private fun requireVisibleImage(bitmap: Bitmap, label: String) {
+        check(!bitmap.isRecycled && bitmap.width > 1 && bitmap.height > 1) { "$label معتبر نیست یا آزاد شده است." }
+        var visible = 0
+        for (gy in 0..10) for (gx in 0..10) {
+            val x = gx * (bitmap.width - 1) / 10
+            val y = gy * (bitmap.height - 1) / 10
+            val p = bitmap.getPixel(x, y)
+            if (((p shr 16) and 255) + ((p shr 8) and 255) + (p and 255) > 24) visible++
+        }
+        check(visible >= 2) { "$label تقریباً کاملاً سیاه است یا محتوای تصویری ندارد." }
+    }
+
+    /** Decode the saved MP4 and reject black or truncated output before publishing it. */
+    private fun verifyMp4Output(context: Context, uri: Uri, expectedSeconds: Int) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                ?: error("مدت فایل MP4 قابل خواندن نیست.")
+            check(duration >= expectedSeconds * 850L) { "مدت ویدئوی خروجی ناقص است." }
+            val times = listOf(250L, (duration / 2L).coerceAtLeast(250L))
+            var validFrame = false
+            for (time in times) {
+                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
+                try {
+                    var visible = 0
+                    var total = 0
+                    val sx = (frame.width / 20).coerceAtLeast(1)
+                    val sy = (frame.height / 20).coerceAtLeast(1)
+                    var y = 0
+                    while (y < frame.height) {
+                        var x = 0
+                        while (x < frame.width) {
+                            val p = frame.getPixel(x, y)
+                            if (((p shr 16) and 255) + ((p shr 8) and 255) + (p and 255) > 30) visible++
+                            total++; x += sx
+                        }
+                        y += sy
+                    }
+                    if (total > 0 && visible.toFloat() / total >= 0.005f) validFrame = true
+                } finally { if (!frame.isRecycled) frame.recycle() }
+                if (validFrame) break
+            }
+            check(validFrame) { "کنترل کیفیت رد شد: فریم‌های MP4 سیاه یا غیرقابل‌خواندن هستند؛ فایل منتشر نشد." }
+        } catch (e: Exception) {
+            throw IllegalStateException("اعتبارسنجی نهایی ویدئو ناموفق بود: " + (e.message ?: "خطای رمزگشایی MP4"), e)
+        } finally { try { retriever.release() } catch (_: Exception) {} }
+    }
     /** Decode large phone photos at a bounded size to keep multi-photo projects within mobile memory limits. */
     private fun decodeSceneBitmap(context: Context, uri: Uri, index: Int): Bitmap {
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -361,11 +412,13 @@ object StillImageVideoExporter {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        return context.contentResolver.openInputStream(uri).use { stream ->
+        val decoded = context.contentResolver.openInputStream(uri).use { stream ->
             requireNotNull(stream) { "عکس شماره $index باز نشد." }
             android.graphics.BitmapFactory.decodeStream(stream, null, options)
                 ?: throw IllegalArgumentException("خواندن عکس شماره $index ناموفق بود.")
         }
+        try { requireVisibleImage(decoded, "عکس شماره $index"); decoded }
+        catch (e: Throwable) { if (!decoded.isRecycled) decoded.recycle(); throw e }
     }
 
     /** Detect an audio track so silent environment videos do not fail an otherwise valid export. */
