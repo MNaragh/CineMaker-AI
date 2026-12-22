@@ -174,10 +174,13 @@ fun CineMakerHome() {
                                                     ActorPoseAnalyzer(context).use { it.analyze(requireNotNull(actorBitmap)) }
                                                 }
                                                 posePoints = summary.points
-                                                poseNotice = if (summary.visiblePointCount >= 12) {
-                                                    "اسکلت سوژه شناسایی شد: ${summary.visiblePointCount} نقطه از ${summary.points.size} نقطه با اطمینان مناسب. این نقشه، پایهٔ مرحلهٔ بعدی ساخت ریگ و حرکت بدن است؛ هنوز به معنی انیمیشن بدن نیست."
-                                                } else {
-                                                    "تشخیص بدن کامل نبود (${summary.visiblePointCount} نقطهٔ قابل‌اعتماد). برای تحلیل بهتر، عکس تمام‌قد، واضح و با دست‌وپاهای قابل‌مشاهده انتخاب کن."
+                                                poseNotice = when {
+                                                    summary.isFullBodyUsable ->
+                                                        "نقشهٔ تمام‌قد مناسب برای مرحلهٔ ریگ شناسایی شد: ${summary.fullBodyVisibleCount} از ۱۲ مفصل اصلی بدن قابل‌اعتماد است. این هنوز انیمیشن نیست؛ دادهٔ پایه برای ساخت حرکت است."
+                                                    summary.visiblePointCount >= 12 ->
+                                                        "بخشی از اسکلت شناسایی شد، اما برای ریگ تمام‌قد کافی نیست (${summary.fullBodyVisibleCount} از ۱۲ مفصل اصلی). عکس تمام‌قد با هر دو دست و پا در کادر انتخاب کن."
+                                                    else ->
+                                                        "تشخیص بدن ضعیف بود (${summary.visiblePointCount} نقطهٔ قابل‌اعتماد). عکس واضح‌تر و تمام‌قد با دست‌وپاهای قابل‌مشاهده انتخاب کن."
                                                 }
                                             } catch (error: Exception) {
                                                 poseNotice = "تحلیل اسکلت ناموفق بود: " + (error.message ?: "خطای نامشخص")
