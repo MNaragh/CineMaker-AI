@@ -217,7 +217,7 @@ object StillImageVideoExporter {
         }
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "ابعاد عکس شماره $index قابل خواندن نیست." }
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1920) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1440) sample *= 2
         val options = android.graphics.BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
