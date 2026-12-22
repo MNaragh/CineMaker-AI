@@ -10,8 +10,9 @@ android {
         applicationId = "com.cinemaker.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.9.0"
+
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -29,5 +30,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // MediaPipe Tasks bundles the custom op required by selfie_segmenter.tflite.
+    implementation("com.google.mediapipe:tasks-vision:0.10.21")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }
