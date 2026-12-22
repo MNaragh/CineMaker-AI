@@ -42,6 +42,11 @@ class EglOffscreenRenderer(
     private var closed = false
     private var texturedProgram = 0
     private var textureId = 0
+    private var uploadedTexture: Bitmap? = null
+    private var depthVertexBuffer: FloatBuffer? = null
+    private var depthIndexBuffer: ShortBuffer? = null
+    private var depthVertexCapacity = 0
+    private var depthIndexCapacity = 0
 
     init {
         require(width > 0 && height > 0) { "Render dimensions must be positive." }
@@ -126,10 +131,18 @@ class EglOffscreenRenderer(
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, source, 0)
+        if (uploadedTexture !== source) {
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, source, 0)
+            uploadedTexture = source
+        }
 
-        val interleaved = ByteBuffer.allocateDirect(mesh.vertexCount * 5 * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val requiredVertexFloats = mesh.vertexCount * 5
+        if (depthVertexBuffer == null || depthVertexCapacity < requiredVertexFloats) {
+            depthVertexCapacity = requiredVertexFloats
+            depthVertexBuffer = ByteBuffer.allocateDirect(depthVertexCapacity * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        }
+        val interleaved = requireNotNull(depthVertexBuffer).apply { clear() }
         for (i in 0 until mesh.vertexCount) {
             val p = i * 3
             val uv = i * 2
@@ -140,8 +153,12 @@ class EglOffscreenRenderer(
             interleaved.put(mesh.textureCoordinates[uv + 1])
         }
         interleaved.position(0)
-        val indexBuffer = ByteBuffer.allocateDirect(mesh.indices.size * 2)
-            .order(ByteOrder.nativeOrder()).asShortBuffer()
+        if (depthIndexBuffer == null || depthIndexCapacity < mesh.indices.size) {
+            depthIndexCapacity = mesh.indices.size
+            depthIndexBuffer = ByteBuffer.allocateDirect(depthIndexCapacity * 2)
+                .order(ByteOrder.nativeOrder()).asShortBuffer()
+        }
+        val indexBuffer = requireNotNull(depthIndexBuffer).apply { clear() }
         mesh.indices.forEach { indexBuffer.put(it.toShort()) }
         indexBuffer.position(0)
 
@@ -361,6 +378,11 @@ class EglOffscreenRenderer(
         program = 0
         texturedProgram = 0
         textureId = 0
+        uploadedTexture = null
+        depthVertexBuffer = null
+        depthIndexBuffer = null
+        depthVertexCapacity = 0
+        depthIndexCapacity = 0
         eglSurface = EGL14.EGL_NO_SURFACE
         context = EGL14.EGL_NO_CONTEXT
         display = EGL14.EGL_NO_DISPLAY
