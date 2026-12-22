@@ -35,6 +35,7 @@ object StillImageVideoExporter {
         val sceneUris = (listOf(source) + environmentSources).distinct().take(6)
         require(sceneUris.size <= 6) { "حداکثر ۶ عکس برای هر صحنه مجاز است." }
         val bitmaps = mutableListOf<Bitmap>()
+        val depthMaps = mutableListOf<Bitmap>()
         try {
             sceneUris.forEachIndexed { index, imageUri ->
                 bitmaps += decodeSceneBitmap(context, imageUri, index + 1)
@@ -43,8 +44,37 @@ object StillImageVideoExporter {
                 bitmaps += extractEnvironmentFrames(context, environmentVideoSource, 10 - bitmaps.size)
             }
             require(bitmaps.isNotEmpty()) { "برای ساخت ویدئو هیچ تصویر قابل استفاده‌ای وجود ندارد." }
+
+            // Estimate a compact relative-depth field for every selected scene, entirely on-device.
+            // Depth maps are used by the MP4 renderer for subtle mesh parallax, not just preview.
+            val estimator = DepthAnythingEstimator(context)
+            try {
+                bitmaps.forEach { sourceBitmap ->
+                    val maxSide = maxOf(sourceBitmap.width, sourceBitmap.height)
+                    val scale = minOf(1f, 512f / maxSide.toFloat())
+                    val probe = if (scale < 1f) {
+                        Bitmap.createScaledBitmap(
+                            sourceBitmap,
+                            (sourceBitmap.width * scale).toInt().coerceAtLeast(1),
+                            (sourceBitmap.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                    } else sourceBitmap
+                    try {
+                        val estimated = estimator.estimate(probe)
+                        val compact = Bitmap.createScaledBitmap(estimated, 256, 256, true)
+                        if (compact !== estimated) estimated.recycle()
+                        depthMaps += compact
+                    } finally {
+                        if (probe !== sourceBitmap && !probe.isRecycled) probe.recycle()
+                    }
+                }
+            } finally {
+                estimator.close()
+            }
         } catch (error: Throwable) {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+            depthMaps.forEach { if (!it.isRecycled) it.recycle() }
             throw error
         }
         val name = "CineMaker_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
@@ -63,7 +93,7 @@ object StillImageVideoExporter {
             if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmaps, pfd.fileDescriptor, durationSeconds, tempAac, preset)
+                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset)
             }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
             uri
@@ -72,6 +102,7 @@ object StillImageVideoExporter {
             throw error
         } finally {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+            depthMaps.forEach { if (!it.isRecycled) it.recycle() }
             tempAac?.delete()
         }
     }
@@ -302,7 +333,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String) {
+    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String) {
         val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -340,6 +371,7 @@ object StillImageVideoExporter {
                 frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(frameBitmap)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                val depthFields = depthMaps.map { buildDepthGrid(it) }
                 val total = FPS * durationSeconds
                 var frame = 0
                 var inputEnded = false
@@ -350,7 +382,7 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, frame, total, preset)
+                            drawFrame(canvas, paint, bitmaps, depthFields, frame, total, preset)
                             input.put(toNv12(frameBitmap))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
@@ -419,7 +451,8 @@ object StillImageVideoExporter {
 
     /**
      * Deterministic offline camera language.
-     * These are 2D camera-path simulations for a single still image, not true 3D parallax.
+     * Camera paths drive a depth-warped 2.5D image mesh. This adds relative-depth parallax
+     * to the MP4, but it is not full volumetric reconstruction or a true 3D camera orbit.
      * Every path is eased and kept inside a crop-safe frame.
      */
     private data class CameraMove(
@@ -453,7 +486,20 @@ object StillImageVideoExporter {
         else -> CameraMove(1.0f, 1.20f, travelX = -0.025f)
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, frame: Int, total: Int, preset: String) {
+    private fun buildDepthGrid(depthMap: Bitmap): FloatArray {
+        val grid = 32
+        val pixels = IntArray(depthMap.width * depthMap.height)
+        depthMap.getPixels(pixels, 0, depthMap.width, 0, 0, depthMap.width, depthMap.height)
+        return FloatArray((grid + 1) * (grid + 1)) { index ->
+            val x = index % (grid + 1)
+            val y = index / (grid + 1)
+            val px = (x.toFloat() / grid * (depthMap.width - 1)).toInt().coerceIn(0, depthMap.width - 1)
+            val py = (y.toFloat() / grid * (depthMap.height - 1)).toInt().coerceIn(0, depthMap.height - 1)
+            ((pixels[py * depthMap.width + px] ushr 24) and 0xFF) / 255f
+        }
+    }
+
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, frame: Int, total: Int, preset: String) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val scenePosition = raw * sources.size
@@ -483,7 +529,29 @@ object StillImageVideoExporter {
             canvas.save()
             val roll = move.rollDegrees * wave + move.continuousRollDegrees * local
             canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
-            canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), layerPaint)
+
+            val depthField = depthFields.getOrNull(sources.indexOf(source))
+            if (depthField != null && depthField.size == 33 * 33) {
+                // A 32x32 textured mesh bends each depth band by a small, depth-dependent
+                // amount. This creates real image-space parallax in the encoded MP4.
+                val mesh = 32
+                val vertices = FloatArray((mesh + 1) * (mesh + 1) * 2)
+                for (row in 0..mesh) {
+                    val fy = row.toFloat() / mesh
+                    for (col in 0..mesh) {
+                        val fx = col.toFloat() / mesh
+                        val index = row * (mesh + 1) + col
+                        val relativeDepth = depthField[index] - 0.5f
+                        val parallaxX = -driftX * relativeDepth * 0.42f
+                        val parallaxY = -driftY * relativeDepth * 0.42f
+                        vertices[index * 2] = left + fx * w + parallaxX
+                        vertices[index * 2 + 1] = top + fy * h + parallaxY
+                    }
+                }
+                canvas.drawBitmapMesh(source, mesh, mesh, vertices, 0, null, 0, layerPaint)
+            } else {
+                canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), layerPaint)
+            }
             canvas.restore()
         }
 
