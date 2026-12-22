@@ -24,8 +24,9 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
     private val inputName = session.inputNames.first()
 
     suspend fun estimate(source: Bitmap): Bitmap = withContext(Dispatchers.Default) {
-        // Preserve the source aspect ratio: stretch-distorting a portrait face into a
-        // square model input can corrupt the estimated depth around facial features.
+        require(!source.isRecycled && source.width > 0 && source.height > 0) {
+            "تصویر ورودی برای تحلیل عمق معتبر نیست."
+        }
         val scale = minOf(
             INPUT_SIZE.toFloat() / source.width,
             INPUT_SIZE.toFloat() / source.height
@@ -35,80 +36,82 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
         val offsetX = (INPUT_SIZE - fittedWidth) / 2
         val offsetY = (INPUT_SIZE - fittedHeight) / 2
         val inputBitmap = Bitmap.createBitmap(INPUT_SIZE, INPUT_SIZE, Bitmap.Config.ARGB_8888)
-        android.graphics.Canvas(inputBitmap).apply {
-            drawColor(android.graphics.Color.BLACK)
-            val fitted = Bitmap.createScaledBitmap(source, fittedWidth, fittedHeight, true)
-            drawBitmap(fitted, offsetX.toFloat(), offsetY.toFloat(), null)
-            if (fitted !== source) fitted.recycle()
-        }
-        val inputBuffer = ByteBuffer.allocateDirect(INPUT_SIZE * INPUT_SIZE * 3)
-            .order(ByteOrder.nativeOrder())
-        val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
-        inputBitmap.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
-        for (pixel in pixels) {
-            inputBuffer.put(((pixel shr 16) and 0xFF).toByte())
-            inputBuffer.put(((pixel shr 8) and 0xFF).toByte())
-            inputBuffer.put((pixel and 0xFF).toByte())
-        }
-        inputBuffer.rewind()
-
-        val tensor = OnnxTensor.createTensor(
-            environment,
-            inputBuffer,
-            longArrayOf(1, INPUT_SIZE.toLong(), INPUT_SIZE.toLong(), 3),
-            OnnxJavaType.UINT8
-        )
+        var fitted: Bitmap? = null
+        var depth: Bitmap? = null
+        var rotatedFull: Bitmap? = null
+        var contentDepth: Bitmap? = null
+        var scaledDepth: Bitmap? = null
         try {
-            val result = session.run(mapOf(inputName to tensor))
-            try {
-                val output = result[0] as OnnxTensor
-                val outputBuffer = output.byteBuffer
-                outputBuffer.rewind()
-                val raw = ByteArray(OUTPUT_SIZE * OUTPUT_SIZE)
-                outputBuffer.get(raw, 0, minOf(raw.size, outputBuffer.remaining()))
-                val depth = Bitmap.createBitmap(OUTPUT_SIZE, OUTPUT_SIZE, Bitmap.Config.ALPHA_8)
-                depth.copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+            android.graphics.Canvas(inputBitmap).apply {
+                drawColor(android.graphics.Color.BLACK)
+                fitted = Bitmap.createScaledBitmap(source, fittedWidth, fittedHeight, true)
+                drawBitmap(requireNotNull(fitted), offsetX.toFloat(), offsetY.toFloat(), null)
+            }
+            val inputBuffer = ByteBuffer.allocateDirect(INPUT_SIZE * INPUT_SIZE * 3)
+                .order(ByteOrder.nativeOrder())
+            val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
+            inputBitmap.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
+            for (pixel in pixels) {
+                inputBuffer.put(((pixel shr 16) and 0xFF).toByte())
+                inputBuffer.put(((pixel shr 8) and 0xFF).toByte())
+                inputBuffer.put((pixel and 0xFF).toByte())
+            }
+            inputBuffer.rewind()
 
-                // The model output is rotated 90 degrees to match the source orientation.
-                // Rotate the letterbox rectangle as well: x' = N - (y + height), y' = x.
-                // Cropping with the unrotated offsets shifts portrait/landscape depth maps
-                // into the black padding and can produce severe facial/scene distortion.
-                val outputScale = OUTPUT_SIZE.toFloat() / INPUT_SIZE
-                val rotatedLeft = ((INPUT_SIZE - offsetY - fittedHeight) * outputScale)
-                    .toInt().coerceIn(0, OUTPUT_SIZE - 1)
-                val rotatedTop = (offsetX * outputScale)
-                    .toInt().coerceIn(0, OUTPUT_SIZE - 1)
-                val rotatedWidth = (fittedHeight * outputScale)
-                    .toInt().coerceIn(1, OUTPUT_SIZE - rotatedLeft)
-                val rotatedHeight = (fittedWidth * outputScale)
-                    .toInt().coerceIn(1, OUTPUT_SIZE - rotatedTop)
-                val rotatedFull = Bitmap.createBitmap(
-                    depth, 0, 0, depth.width, depth.height,
-                    Matrix().apply { postRotate(90f) }, false
-                )
+            val tensor = OnnxTensor.createTensor(
+                environment, inputBuffer,
+                longArrayOf(1, INPUT_SIZE.toLong(), INPUT_SIZE.toLong(), 3),
+                OnnxJavaType.UINT8
+            )
+            try {
+                val result = session.run(mapOf(inputName to tensor))
                 try {
-                    val contentDepth = Bitmap.createBitmap(
-                        rotatedFull, rotatedLeft, rotatedTop, rotatedWidth, rotatedHeight
+                    val output = result[0] as OnnxTensor
+                    val outputBuffer = output.byteBuffer
+                    outputBuffer.rewind()
+                    val raw = ByteArray(OUTPUT_SIZE * OUTPUT_SIZE)
+                    val available = minOf(raw.size, outputBuffer.remaining())
+                    require(available == raw.size) { "مدل عمق خروجی ناقص تولید کرد." }
+                    outputBuffer.get(raw)
+                    depth = Bitmap.createBitmap(OUTPUT_SIZE, OUTPUT_SIZE, Bitmap.Config.ALPHA_8)
+                    requireNotNull(depth).copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+
+                    // Rotate the model output and its letterbox crop together.
+                    val outputScale = OUTPUT_SIZE.toFloat() / INPUT_SIZE
+                    val rotatedLeft = ((INPUT_SIZE - offsetY - fittedHeight) * outputScale)
+                        .toInt().coerceIn(0, OUTPUT_SIZE - 1)
+                    val rotatedTop = (offsetX * outputScale)
+                        .toInt().coerceIn(0, OUTPUT_SIZE - 1)
+                    val rotatedWidth = (fittedHeight * outputScale)
+                        .toInt().coerceIn(1, OUTPUT_SIZE - rotatedLeft)
+                    val rotatedHeight = (fittedWidth * outputScale)
+                        .toInt().coerceIn(1, OUTPUT_SIZE - rotatedTop)
+                    rotatedFull = Bitmap.createBitmap(
+                        requireNotNull(depth), 0, 0, OUTPUT_SIZE, OUTPUT_SIZE,
+                        Matrix().apply { postRotate(90f) }, false
                     )
-                    val scaledDepth = Bitmap.createScaledBitmap(
-                        contentDepth, source.width, source.height, true
+                    contentDepth = Bitmap.createBitmap(
+                        requireNotNull(rotatedFull), rotatedLeft, rotatedTop, rotatedWidth, rotatedHeight
                     )
-                    // createScaledBitmap may return the input instance when dimensions match.
-                    // Do not recycle a bitmap that is being returned to the caller.
-                    if (scaledDepth !== contentDepth && !contentDepth.isRecycled) {
-                        contentDepth.recycle()
-                    }
-                    scaledDepth
+                    scaledDepth = Bitmap.createScaledBitmap(
+                        requireNotNull(contentDepth), source.width, source.height, true
+                    )
+                    val returned = requireNotNull(scaledDepth)
+                    scaledDepth = null
+                    returned
                 } finally {
-                    if (!rotatedFull.isRecycled) rotatedFull.recycle()
-                    if (!depth.isRecycled) depth.recycle()
+                    result.close()
                 }
             } finally {
-                result.close()
+                tensor.close()
             }
         } finally {
-            tensor.close()
-            inputBitmap.recycle()
+            fitted?.let { if (it !== source && !it.isRecycled) it.recycle() }
+            scaledDepth?.let { if (!it.isRecycled) it.recycle() }
+            contentDepth?.let { if (!it.isRecycled) it.recycle() }
+            rotatedFull?.let { if (!it.isRecycled) it.recycle() }
+            depth?.let { if (!it.isRecycled) it.recycle() }
+            if (!inputBitmap.isRecycled) inputBitmap.recycle()
         }
     }
 
