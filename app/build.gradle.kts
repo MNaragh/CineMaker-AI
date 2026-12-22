@@ -31,6 +31,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // MediaPipe Tasks bundles the custom op required by selfie_segmenter.tflite.
+    implementation("com.google.mediapipe:tasks-vision:0.10.21")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
