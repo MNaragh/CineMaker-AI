@@ -103,7 +103,8 @@ object StillImageVideoExporter {
                     val sourceRig = try {
                         val summary = ActorPoseAnalyzer(context).use { it.analyze(subjectPhoto) }
                         ActorRigModel.from(summary)
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        CineMakerErrorReporter.record(context, "تشخیص اسکلت سوژه برای ریگ", error, "POSE_FALLBACK")
                         ActorRigModel.from(ActorPoseSummary(emptyList(), 0))
                     }
                     actorLayer = ActorAnimationLayer.create(foreground, sourceRig)
