@@ -203,6 +203,7 @@ class EglMediaCodecSurfaceTest {
                             var visible = 0
                             var sampled = 0
                             var totalLuma = 0L
+                            val quantizedColors = HashSet<Int>()
                             val stepX = (bitmap.width / 32).coerceAtLeast(1)
                             val stepY = (bitmap.height / 32).coerceAtLeast(1)
                             var y = 0
@@ -213,7 +214,16 @@ class EglMediaCodecSurfaceTest {
                                     val luma = (299 * android.graphics.Color.red(pixel) +
                                         587 * android.graphics.Color.green(pixel) +
                                         114 * android.graphics.Color.blue(pixel)) / 1000
-                                    if (luma > 18) visible++
+                                    if (luma > 18) {
+                                        visible++
+                                        // Quantize decoded RGB values so compression noise does
+                                        // not count as material detail. The odd 700 ms sample is
+                                        // a volumetric-texture frame in this alternating test.
+                                        val redBin = android.graphics.Color.red(pixel) shr 5
+                                        val greenBin = android.graphics.Color.green(pixel) shr 5
+                                        val blueBin = android.graphics.Color.blue(pixel) shr 5
+                                        quantizedColors += (redBin shl 6) or (greenBin shl 3) or blueBin
+                                    }
                                     totalLuma += luma
                                     sampled++
                                     x += stepX
@@ -226,6 +236,13 @@ class EglMediaCodecSurfaceTest {
                                 visible > sampled / 8)
                             assertTrue("Decoded frame near " + timeUs + "us is too dark.",
                                 totalLuma / sampled.coerceAtLeast(1) > 20L)
+                            if (timeUs == 700_000L) {
+                                assertTrue(
+                                    "Textured volumetric frame lost visible material color variation; " +
+                                        "only " + quantizedColors.size + " quantized colors survived MP4 encoding.",
+                                    quantizedColors.size > 8
+                                )
+                            }
                         } finally {
                             if (!bitmap.isRecycled) bitmap.recycle()
                         }
