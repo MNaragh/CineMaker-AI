@@ -307,7 +307,8 @@ fun CineMakerHome() {
                                                 context, selectedImage, durationSeconds, audioUri, preset,
                                                 environmentUris, environmentVideoUri,
                                                 motionIntensity = motionIntensity,
-                                                subjectOverEnvironment = useSubjectAsActor
+                                                subjectOverEnvironment = useSubjectAsActor,
+                                                transitionStyle = transitionStyle
                                             ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
