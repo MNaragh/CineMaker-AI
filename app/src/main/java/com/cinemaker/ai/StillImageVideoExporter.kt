@@ -10,6 +10,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -28,7 +29,7 @@ object StillImageVideoExporter {
     private const val FPS = 30
     private const val VIDEO_MIME = "video/avc"
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList()): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null): Uri = withContext(Dispatchers.IO) {
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
         val sceneUris = (listOf(source) + environmentSources).distinct().take(6)
@@ -38,6 +39,10 @@ object StillImageVideoExporter {
             sceneUris.forEachIndexed { index, imageUri ->
                 bitmaps += decodeSceneBitmap(context, imageUri, index + 1)
             }
+            if (environmentVideoSource != null && bitmaps.size < 10) {
+                bitmaps += extractEnvironmentFrames(context, environmentVideoSource, 10 - bitmaps.size)
+            }
+            require(bitmaps.isNotEmpty()) { "برای ساخت ویدئو هیچ تصویر قابل استفاده‌ای وجود ندارد." }
         } catch (error: Throwable) {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             throw error
@@ -67,6 +72,45 @@ object StillImageVideoExporter {
         } finally {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             tempAac?.delete()
+        }
+    }
+
+    /**
+     * Samples up to five keyframes from an optional short environment video.
+     * This creates a multi-shot 2D sequence; it is not 3D reconstruction.
+     */
+    private fun extractEnvironmentFrames(context: Context, uri: Uri, maxFrames: Int): List<Bitmap> {
+        if (maxFrames <= 0) return emptyList()
+        val retriever = MediaMetadataRetriever()
+        val frames = mutableListOf<Bitmap>()
+        try {
+            retriever.setDataSource(context, uri)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                ?: throw IllegalArgumentException("مدت ویدئوی محیط قابل تشخیص نیست.")
+            require(durationMs >= 1000L) { "ویدئوی محیط باید حداقل یک ثانیه باشد." }
+            val usableCount = minOf(5, maxFrames, (durationMs / 1000L).toInt().coerceAtLeast(1))
+            val sampleWindowMs = minOf(durationMs, 20_000L)
+            for (i in 0 until usableCount) {
+                val timeUs = ((i + 1L) * sampleWindowMs * 1000L) / (usableCount + 1L)
+                val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: continue
+                val maxSide = maxOf(frame.width, frame.height)
+                val bounded = if (maxSide > 1280) {
+                    val scale = 1280f / maxSide
+                    Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1),
+                        (frame.height * scale).toInt().coerceAtLeast(1), true).also {
+                        if (it !== frame) frame.recycle()
+                    }
+                } else frame
+                frames += bounded
+            }
+            require(frames.isNotEmpty()) { "از ویدئوی محیط هیچ فریم قابل خواندنی استخراج نشد." }
+            return frames
+        } catch (error: Throwable) {
+            frames.forEach { if (!it.isRecycled) it.recycle() }
+            throw IllegalArgumentException("استخراج فریم از ویدئوی محیط ناموفق بود: " + (error.message ?: "خطای نامشخص"), error)
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
         }
     }
 
