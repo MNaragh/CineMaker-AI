@@ -1,5 +1,6 @@
 package com.cinemaker.ai
 
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -40,8 +41,35 @@ class EglMediaCodecSurfaceTest {
             val activeRenderer = EglOffscreenRenderer(activeSurface, width, height)
             renderer = activeRenderer
 
-            repeat(frameCount) { frame ->
-                activeRenderer.renderFrame(frame * 1_000_000_000L / 30L, frame * 8f)
+            // Use an asymmetric texture so the path exercises real UV sampling,
+            // not only the renderer's diagnostic cube.
+            val texture = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+            try {
+                val pixels = IntArray(256 * 256)
+                for (y in 0 until 256) for (x in 0 until 256) {
+                    val red = (x * 255 / 255)
+                    val blue = (y * 255 / 255)
+                    val green = if ((x / 24 + y / 24) % 2 == 0) 220 else 45
+                    pixels[y * 256 + x] = android.graphics.Color.rgb(red, green, blue)
+                }
+                texture.setPixels(pixels, 0, 256, 0, 0, 256, 256)
+                val depth = FloatArray(33 * 33) { index ->
+                    val x = index % 33
+                    val y = index / 33
+                    (0.18f + x / 32f * 0.48f + y / 32f * 0.22f).coerceIn(0f, 1f)
+                }
+                val mesh = DepthSceneMeshBuilder.build(depth, 33, 33, depthScale = 0.9f)
+                repeat(frameCount) { frame ->
+                    val progress = frame.toFloat() / (frameCount - 1).coerceAtLeast(1)
+                    activeRenderer.renderDepthFrame(
+                        texture,
+                        mesh,
+                        CameraTrajectory.sample(CameraPath.ORBIT_360, progress),
+                        frame * 1_000_000_000L / 30L
+                    )
+                }
+            } finally {
+                if (!texture.isRecycled) texture.recycle()
             }
             renderer.close()
             renderer = null
