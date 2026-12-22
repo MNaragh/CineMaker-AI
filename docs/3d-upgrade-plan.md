@@ -9,7 +9,8 @@ Do not publish or deliver another installable APK until the true-3D release gate
 - `DepthAnythingEstimator` produces a 256×256 relative-depth image. It does not produce metric depth, a watertight scene, hidden surfaces, or semantic object geometry.
 - `DepthMeshSurfaceView` displaces one textured image grid in OpenGL ES. It is a useful depth-relief preview, but remains a single-view 2.5D surface.
 - `ActorPoseAnalyzer` detects 2D image landmarks. `ActorMotionPlanner` rotates selected 2D joint subtrees, and `ActorMeshDeformer` warps a transparent bitmap. This is not a 3D skeletal rig, volumetric body, facial animation, or generative motion.
-- `StillImageVideoExporter` currently rasterizes frames with Android Canvas, converts them to YUV420 byte buffers, and feeds a byte-buffer H.264 encoder. The OpenGL preview is not the MP4 render path.
+- `EglOffscreenRenderer` now provides an EGL/OpenGL ES off-screen feasibility path to a MediaCodec input Surface, including a perspective test scene and a separate indexed volumetric-mesh draw method. This is not yet a production scene-reconstruction pipeline.
+- `StillImageVideoExporter` remains a separate production export path and still uses its existing image/actor composition and encoding flow; the EGL feasibility renderer must not be described as fully integrated into ordinary user exports until that integration is implemented and device-tested.
 - Subject extraction creates a cutout, but there is no background inpainting or reconstruction of surfaces hidden behind the subject.
 
 These are explicit architecture boundaries, not labels to hide behind.
@@ -54,7 +55,7 @@ Do not claim natural human animation until these are visibly demonstrated on var
 
 ## Implementation sequence
 
-1. **Renderer feasibility spike:** implement a minimal EGL/OpenGL ES offscreen renderer that writes a deterministic 3D test scene into the H.264 encoder Surface. Validate frame timestamps, no black/flicker frames, and MP4 decoding. Keep the existing exporter untouched until the spike passes.
+1. **Renderer feasibility spike — implemented, validation pending:** the repository contains an EGL/OpenGL ES renderer that targets a MediaCodec input Surface, a deterministic perspective test scene, and an indexed volumetric-mesh draw path. The device instrumentation run must complete successfully before this spike is considered validated. The existing production exporter is not yet replaced by this renderer.
 2. **Scene geometry:** define the scene asset schema, confidence-aware depth processing, foreground/background layers, hole detection and inpainting interface. Add tests for camera projection, depth ordering and occlusion.
 3. **Camera system:** implement camera rigs and trajectories in world space; test orbit and fly-in against a multi-object scene with visible parallax and correct occlusion.
 4. **Single-image reconstruction:** integrate a model/pipeline capable of generating unseen surfaces and coherent geometry. Compare generated views against the source and reject severe identity/shape drift.
@@ -77,4 +78,4 @@ A candidate is not releasable unless all of the following pass:
 
 ## Current status
 
-The repository is at the baseline described above. The next engineering task is the EGL-to-MediaCodec offscreen-rendering feasibility spike. No APK should be generated for user delivery until the full release gates are satisfied.
+The repository now contains the EGL-to-MediaCodec feasibility renderer, a validated closed-surface mesh data model, and a volumetric-mesh rendering method. The latest workflow attempt was cancelled before unit/build and instrumentation completed, so the new path is not yet CI-verified. Next: complete the device test, integrate reconstructed scene assets into the production MP4 export path, and replace the 2D actor warp with a true articulated 3D body/face pipeline. No APK should be generated for user delivery until the full release gates are satisfied.
