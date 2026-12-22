@@ -665,7 +665,8 @@ object StillImageVideoExporter {
         val rollDegrees: Float = 0f,
         val arcAmount: Float = 0f,
         val continuousRollDegrees: Float = 0f,
-        val rapid: Boolean = false
+        val rapid: Boolean = false,
+        val pathStyle: String = "linear"
     )
 
     private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
@@ -689,7 +690,12 @@ object StillImageVideoExporter {
         "Reverse Dolly" -> CameraMove(1.42f, 1.02f, travelX = -0.045f, arcAmount = 0.25f)
         "Diagonal Reveal" -> CameraMove(1.22f, 1.18f, travelX = 0.14f, travelY = 0.12f, arcAmount = 0.6f)
         "Handheld Drift" -> CameraMove(1.12f, 1.16f, travelX = 0.035f, travelY = 0.025f, rollDegrees = 0.7f, arcAmount = 0.5f)
-        "Whip Pan" -> CameraMove(1.18f, 1.30f, travelX = 0.22f, rollDegrees = 2.5f, continuousRollDegrees = -1.5f, rapid = true)
+        "Whip Pan" -> CameraMove(1.18f, 1.30f, travelX = 0.22f, rollDegrees = 2.5f, continuousRollDegrees = -1.5f, rapid = true, pathStyle = "whip")
+        "Cinematic · S-Curve" -> CameraMove(1.08f, 1.28f, travelX = 0.11f, travelY = 0.035f, rollDegrees = 1.1f, pathStyle = "s_curve")
+        "Cinematic · Parallax Sweep" -> CameraMove(1.18f, 1.22f, travelX = 0.12f, travelY = -0.025f, arcAmount = 1f, pathStyle = "parallax")
+        "Dynamic · Corkscrew" -> CameraMove(1.12f, 1.34f, travelX = 0.10f, travelY = 0.10f, rollDegrees = 4f, continuousRollDegrees = 8f, rapid = true, pathStyle = "corkscrew")
+        "Dynamic · Jib Reveal" -> CameraMove(1.30f, 1.10f, travelX = 0.035f, travelY = 0.16f, rollDegrees = 0.8f, pathStyle = "jib")
+        "Dynamic · Snap Zoom" -> CameraMove(1.02f, 1.40f, travelY = -0.02f, rapid = true, pathStyle = "snap_zoom")
         else -> CameraMove(1.0f, 1.20f, travelX = -0.025f)
     }
 
@@ -757,17 +763,38 @@ object StillImageVideoExporter {
             paint.alpha = alpha
             // Each incoming shot starts at its own opening camera position during the
             // cross-fade, rather than inheriting the outgoing shot's late-stage zoom.
+            val t = layerLocal.coerceIn(0f, 1f)
             val layerProgress = if (move.rapid) {
-                layerLocal * layerLocal * layerLocal * (layerLocal * (layerLocal * 6f - 15f) + 10f)
-            } else smooth(layerLocal)
-            val zoom = 1f + (move.zoomStart - 1f + (move.zoomEnd - move.zoomStart) * layerProgress) * motionIntensity
-            val wave = kotlin.math.sin(layerLocal * Math.PI).toFloat()
-            val arc = if (move.arcAmount != 0f) kotlin.math.sin(layerLocal * Math.PI * 2.0).toFloat() else 0f
+                t * t * t * (t * (t * 6f - 15f) + 10f)
+            } else smooth(t)
+            val zoomProgress = if (move.pathStyle == "snap_zoom") {
+                val snap = smooth((t / 0.58f).coerceIn(0f, 1f))
+                (snap * 0.88f + layerProgress * 0.12f).coerceIn(0f, 1f)
+            } else layerProgress
+            val zoom = 1f + (move.zoomStart - 1f + (move.zoomEnd - move.zoomStart) * zoomProgress) * motionIntensity
+            val wave = kotlin.math.sin(t * Math.PI).toFloat()
+            val arc = if (move.arcAmount != 0f) kotlin.math.sin(t * Math.PI * 2.0).toFloat() else 0f
             val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
             val w = source.width * base * zoom
             val h = source.height * base * zoom
-            val requestedX = (move.travelX * WIDTH * (layerProgress - 0.5f) * 2f + arc * WIDTH * 0.018f) * motionIntensity
-            val requestedY = -move.travelY * HEIGHT * (layerProgress - 0.5f) * 2f * motionIntensity
+            val linearX = move.travelX * (layerProgress - 0.5f) * 2f
+            val linearY = -move.travelY * (layerProgress - 0.5f) * 2f
+            val pathX = when (move.pathStyle) {
+                "s_curve" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.075f
+                "parallax" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.055f
+                "corkscrew" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.085f
+                "whip" -> move.travelX * ((smooth((t * 1.55f).coerceIn(0f, 1f)) * 1.65f) - 0.82f)
+                else -> linearX + arc * 0.018f
+            }
+            val pathY = when (move.pathStyle) {
+                "parallax" -> linearY + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.018f
+                "corkscrew" -> linearY + kotlin.math.cos(t * Math.PI * 2.0).toFloat() * 0.032f
+                "jib" -> linearY - kotlin.math.sin(t * Math.PI / 2.0).toFloat() * 0.075f
+                "whip" -> linearY + kotlin.math.sin(t * Math.PI).toFloat() * 0.012f
+                else -> linearY
+            }
+            val requestedX = pathX * WIDTH * motionIntensity
+            val requestedY = pathY * HEIGHT * motionIntensity
             // Keep every camera move inside the image crop so no black edges flash into the MP4.
             val safeX = ((w - WIDTH) / 2f - 6f).coerceAtLeast(0f)
             val safeY = ((h - HEIGHT) / 2f - 6f).coerceAtLeast(0f)
