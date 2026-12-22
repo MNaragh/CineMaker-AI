@@ -78,7 +78,10 @@ object StillImageVideoExporter {
         var diagnosticStage = "اعتبارسنجی ورودی‌ها"
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
-        CameraTrajectory.validateSingleViewPreset(preset)
+        try { CameraTrajectory.validateSingleViewPreset(preset) } catch (error: Throwable) {
+            CineMakerErrorReporter.record(context, "اعتبارسنجی حرکت دوربین", error, "CAMERA_PRESET_UNSUPPORTED")
+            throw error
+        }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
         val sceneUris = if (subjectOverEnvironment) environmentSources.distinct().take(5) else (listOf(source) + environmentSources).distinct().take(6)
         require(sceneUris.size <= 6) { "حداکثر ۶ عکس برای هر صحنه مجاز است." }
@@ -772,14 +775,21 @@ object StillImageVideoExporter {
         var session: SurfaceAvcEncoderSession? = null
         var renderer: EglOffscreenRenderer? = null
         try {
-            session = SurfaceAvcEncoderSession.create(WIDTH, HEIGHT, FPS, 4_000_000)
-            renderer = EglOffscreenRenderer(session.inputSurface, WIDTH, HEIGHT)
+            session = try {
+                SurfaceAvcEncoderSession.create(WIDTH, HEIGHT, FPS, 4_000_000)
+            } catch (failure: Throwable) {
+                CineMakerErrorReporter.record(context, "ساخت رمزگذار AVC ورودی Surface", failure, "AVC_ENCODER_CREATE_FAILED")
+                throw failure
+            }
+            renderer = try {
+                EglOffscreenRenderer(session.inputSurface, WIDTH, HEIGHT)
+            } catch (failure: Throwable) {
+                CineMakerErrorReporter.record(context, "راه‌اندازی EGL", failure, "EGL_INITIALIZATION_FAILED")
+                throw failure
+            }
         } catch (failure: Throwable) {
             try { renderer?.close() } catch (_: Exception) {}
             try { session?.close() } catch (_: Exception) {}
-            CineMakerErrorReporter.record(
-                context, "راه‌اندازی رندر EGL و انکودر Surface", failure, "SURFACE_RENDER_SETUP_FAILED"
-            )
             throw IllegalStateException(
                 "راه‌اندازی رندر سه‌بعدی EGL/Surface ناموفق بود؛ خروجی دوبعدی جایگزین ساخته نمی‌شود. علت: " +
                     (failure.message ?: failure.javaClass.simpleName),
@@ -901,7 +911,7 @@ object StillImageVideoExporter {
                     val sceneProgress = (scenePosition - sceneIndex).coerceIn(0f, 1f)
                     val depthBitmap = depthMaps.getOrNull(sceneIndex)
                         ?: error("Depth map is missing for the active scene.")
-                    val plan = DepthMeshFramePlan.create(
+                    val plan = try { DepthMeshFramePlan.create(
                         depthBitmap = depthBitmap,
                         columns = 33,
                         rows = 33,
@@ -910,18 +920,28 @@ object StillImageVideoExporter {
                         depthScale = 0.65f,
                         sourceAspectRatio = WIDTH.toFloat() / HEIGHT.toFloat(),
                         worldHeight = 3.2f
-                    )
-                    activeRenderer.renderDepthFrame(
+                    ) } catch (error: Throwable) {
+                        CineMakerErrorReporter.record(context, "ساخت مش عمقی فریم", error, "DEPTH_MESH_BUILD_FAILED")
+                        throw error
+                    }
+                    try { activeRenderer.renderDepthFrame(
                         frameBitmap,
                         plan.mesh,
                         plan.cameraPose,
                         frame.toLong() * 1_000_000_000L / FPS,
                         textureRevision = frame.toLong()
-                    )
-                    drainEncoder(0L)
+                    ) } catch (error: Throwable) {
+                        CineMakerErrorReporter.record(context, "رندر فریم با EGL", error, "EGL_FRAME_RENDER_FAILED")
+                        throw error
+                    }
+                    try { drainEncoder(0L) } catch (error: Throwable) {
+                        CineMakerErrorReporter.record(context, "دریافت خروجی رمزگذار AVC", error, "AVC_ENCODER_DRAIN_FAILED")
+                        throw error
+                    }
                     frame++
                     if (frame % 6 == 0 || frame == total) onProgress(frame * 100 / total)
                 } catch (failure: Throwable) {
+                    CineMakerErrorReporter.record(context, "فریم " + frame + " از " + total + " در مسیر EGL/DepthMesh", failure, "DEPTH_MESH_FRAME_FAILED")
                     throw IllegalStateException(
                         "Depth-mesh Surface render failed at frame " + frame + " of " + total +
                             ": " + (failure.message ?: failure.javaClass.simpleName),
@@ -940,7 +960,10 @@ object StillImageVideoExporter {
             }
 
             activeRenderer.close()
-            activeSession.signalEndOfInputStream()
+            try { activeSession.signalEndOfInputStream() } catch (failure: Throwable) {
+                CineMakerErrorReporter.record(context, "پایان ورودی رمزگذار AVC", failure, "AVC_ENCODER_EOS_FAILED")
+                throw failure
+            }
             val deadline = System.nanoTime() + 30_000_000_000L
             while (!outputEnded && System.nanoTime() < deadline) {
                 outputEnded = drainEncoder(10_000L)

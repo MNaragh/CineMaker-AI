@@ -33,6 +33,7 @@ internal data class VolumetricMesh(
 
         val edgeCounts = HashMap<Long, Int>()
         val edgeOrientation = HashMap<Long, Int>()
+        var signedVolumeTimesSix = 0.0
         for (triangle in 0 until triangleCount) {
             val offset = triangle * 3
             val a = triangleIndices[offset]
@@ -58,6 +59,17 @@ internal data class VolumetricMesh(
             require(ab > 1e-12f && bc > 1e-12f && ca > 1e-12f && areaSquared > 1e-12f) {
                 "Triangle $triangle is degenerate."
             }
+            val ax = positions[a * 3].toDouble()
+            val ay = positions[a * 3 + 1].toDouble()
+            val az = positions[a * 3 + 2].toDouble()
+            val bx = positions[b * 3].toDouble()
+            val by = positions[b * 3 + 1].toDouble()
+            val bz = positions[b * 3 + 2].toDouble()
+            val cx = positions[c * 3].toDouble()
+            val cy = positions[c * 3 + 1].toDouble()
+            val cz = positions[c * 3 + 2].toDouble()
+            signedVolumeTimesSix += ax * (by * cz - bz * cy) +
+                ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
             addEdge(edgeCounts, edgeOrientation, a, b)
             addEdge(edgeCounts, edgeOrientation, b, c)
             addEdge(edgeCounts, edgeOrientation, c, a)
@@ -68,6 +80,9 @@ internal data class VolumetricMesh(
             }
             require(edgeOrientation.values.all { it == 0 }) {
                 "Volumetric surface has inconsistent winding: shared edges must be traversed in opposite directions."
+            }
+            require(signedVolumeTimesSix > 1e-9) {
+                "Volumetric surface must have non-zero volume and outward-facing triangle winding."
             }
         }
     }

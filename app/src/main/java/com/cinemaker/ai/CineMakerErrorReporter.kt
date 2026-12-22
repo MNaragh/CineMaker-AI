@@ -17,6 +17,7 @@ data class CineMakerErrorReport(
     val timestamp: String,
     val stage: String,
     val category: String,
+    val errorCode: String,
     val userMessage: String,
     val technicalDetails: String
 ) {
@@ -26,6 +27,7 @@ data class CineMakerErrorReport(
         appendLine("Time: " + timestamp)
         appendLine("Stage: " + stage)
         appendLine("Category: " + category)
+        appendLine("Error code: " + errorCode)
         appendLine("Message: " + userMessage)
         appendLine("Device: " + Build.MANUFACTURER + " " + Build.MODEL)
         appendLine("Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
@@ -50,13 +52,14 @@ object CineMakerErrorReporter {
             timestamp = timestamp,
             stage = stage,
             category = category,
+            errorCode = CineMakerErrorCode.resolve(stage, category).code,
             userMessage = error.message?.takeIf { it.isNotBlank() } ?: "علت دقیق خطا از پیام سیستم مشخص نشد.",
             technicalDetails = writer.toString()
         )
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val history = JSONArray()
         history.put(JSONObject().put("id", report.id).put("time", report.timestamp)
-            .put("stage", report.stage).put("category", report.category).put("report", report.asText()))
+            .put("stage", report.stage).put("category", report.category).put("errorCode", report.errorCode).put("report", report.asText()))
         val previous = try { JSONArray(prefs.getString(KEY_HISTORY, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         for (index in 0 until minOf(previous.length(), 19)) {
             history.put(previous.optJSONObject(index) ?: JSONObject())
