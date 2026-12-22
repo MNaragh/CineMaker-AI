@@ -607,7 +607,12 @@ object StillImageVideoExporter {
         }
     }
 
-    private data class ConfiguredVideoEncoder(val codec: MediaCodec, val colorFormat: Int)
+    private data class ConfiguredVideoEncoder(
+        val codec: MediaCodec,
+        val colorFormat: Int,
+        val stride: Int,
+        val sliceHeight: Int
+    )
 
     /**
      * Select only an AVC encoder that explicitly advertises a byte-buffer YUV420 layout.
@@ -658,7 +663,22 @@ object StillImageVideoExporter {
                 }
                 candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 candidate.start()
-                return ConfiguredVideoEncoder(candidate, colorFormat)
+                // Encoder input buffers may use padded rows/slices. Never assume that
+                // their YUV layout is tightly packed to the visible frame dimensions.
+                val inputFormat = candidate.inputFormat
+                val videoCaps = info.getCapabilitiesForType(VIDEO_MIME).videoCapabilities
+                val widthAlignment = videoCaps.widthAlignment.coerceAtLeast(1)
+                val heightAlignment = videoCaps.heightAlignment.coerceAtLeast(1)
+                fun aligned(value: Int, alignment: Int): Int =
+                    ((value + alignment - 1) / alignment) * alignment
+                val stride = if (inputFormat.containsKey(MediaFormat.KEY_STRIDE))
+                    inputFormat.getInteger(MediaFormat.KEY_STRIDE) else aligned(WIDTH, widthAlignment)
+                val sliceHeight = if (inputFormat.containsKey(MediaFormat.KEY_SLICE_HEIGHT))
+                    inputFormat.getInteger(MediaFormat.KEY_SLICE_HEIGHT) else aligned(HEIGHT, heightAlignment)
+                require(stride >= WIDTH && sliceHeight >= HEIGHT && stride % 2 == 0 && sliceHeight % 2 == 0) {
+                    "ابعاد stride/slice-height انکودر با فریم YUV420 سازگار نیست."
+                }
+                return ConfiguredVideoEncoder(candidate, colorFormat, stride, sliceHeight)
             } catch (_: Exception) {
                 try { candidate?.stop() } catch (_: Exception) {}
                 try { candidate?.release() } catch (_: Exception) {}
@@ -671,6 +691,8 @@ object StillImageVideoExporter {
         val selectedEncoder = createConfiguredVideoEncoder()
         val encoder = selectedEncoder.codec
         val encoderColorFormat = selectedEncoder.colorFormat
+        val encoderStride = selectedEncoder.stride
+        val encoderSliceHeight = selectedEncoder.sliceHeight
         val muxer = MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val audioExtractor = if (audioFile != null) MediaExtractor() else null
         var audioTrack = -1
@@ -703,7 +725,9 @@ object StillImageVideoExporter {
                 // Reuse frame conversion and mesh buffers across all encoded frames.
                 // This avoids allocating several megabytes per frame on mid-range phones.
                 val framePixels = IntArray(WIDTH * HEIGHT)
-                val yuvBuffer = ByteArray(WIDTH * HEIGHT * 3 / 2)
+                val yuvSize = encoderStride.toLong() * encoderSliceHeight.toLong() * 3L / 2L
+                require(yuvSize in 1..Int.MAX_VALUE.toLong()) { "ابعاد بافر YUV انکودر معتبر نیست." }
+                val yuvBuffer = ByteArray(yuvSize.toInt())
                 val meshVertices = FloatArray(33 * 33 * 2)
                 val actorMeshVertices = FloatArray(33 * 33 * 2)
                 val depthFields = depthMaps.map { buildDepthGrid(it) }
@@ -743,7 +767,10 @@ object StillImageVideoExporter {
                                     requireVisibleImage(frameBitmap, "فریم بازیابی‌شده")
                                 }
                             }
-                            val frameBytes = toYuv420(frameBitmap, framePixels, yuvBuffer, encoderColorFormat)
+                            val frameBytes = toYuv420(
+                                frameBitmap, framePixels, yuvBuffer, encoderColorFormat,
+                                encoderStride, encoderSliceHeight
+                            )
                             check(input.remaining() >= frameBytes.size) {
                                 "بافر ورودی انکودر برای فریم کامل کافی نیست؛ ساخت ویدئو متوقف شد."
                             }
@@ -1203,7 +1230,14 @@ object StillImageVideoExporter {
         )
     }
 
-    private fun toYuv420(bitmap: Bitmap, pixels: IntArray, bytes: ByteArray, colorFormat: Int): ByteArray {
+    private fun toYuv420(
+        bitmap: Bitmap,
+        pixels: IntArray,
+        bytes: ByteArray,
+        colorFormat: Int,
+        stride: Int,
+        sliceHeight: Int
+    ): ByteArray {
         require(
             colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar ||
                 colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
@@ -1211,41 +1245,19 @@ object StillImageVideoExporter {
         val width = bitmap.width
         val height = bitmap.height
         require(width % 2 == 0 && height % 2 == 0) { "ابعاد فریم برای کدگذاری YUV420 باید زوج باشد." }
-        val frameSize = width * height
-        val required = frameSize * 3 / 2
-        require(bytes.size >= required) { "بافر تبدیل YUV420 کوچک است." }
+        require(stride >= width && sliceHeight >= height && stride % 2 == 0 && sliceHeight % 2 == 0) {
+            "stride یا slice-height انکودر برای YUV420 معتبر نیست."
+        }
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        var yPos = 0
-        for (row in 0 until height) for (col in 0 until width) {
-            val p = pixels[row * width + col]
-            val r = (p shr 16) and 255
-            val g = (p shr 8) and 255
-            val b = p and 255
-            val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-            bytes[yPos++] = y.coerceIn(0, 255).toByte()
-        }
-        var chromaIndex = 0
-        for (row in 0 until height step 2) for (col in 0 until width step 2) {
-            val p00 = pixels[row * width + col]
-            val p01 = pixels[row * width + col + 1]
-            val p10 = pixels[(row + 1) * width + col]
-            val p11 = pixels[(row + 1) * width + col + 1]
-            val avgR = (((p00 shr 16) and 255) + ((p01 shr 16) and 255) + ((p10 shr 16) and 255) + ((p11 shr 16) and 255)) / 4
-            val avgG = (((p00 shr 8) and 255) + ((p01 shr 8) and 255) + ((p10 shr 8) and 255) + ((p11 shr 8) and 255)) / 4
-            val avgB = ((p00 and 255) + (p01 and 255) + (p10 and 255) + (p11 and 255)) / 4
-            val u = (((-38 * avgR - 74 * avgG + 112 * avgB + 128) shr 8) + 128).coerceIn(0, 255).toByte()
-            val v = (((112 * avgR - 94 * avgG - 18 * avgB + 128) shr 8) + 128).coerceIn(0, 255).toByte()
-            if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar) {
-                val offset = frameSize + chromaIndex * 2
-                bytes[offset] = u
-                bytes[offset + 1] = v
-            } else {
-                val chromaSize = frameSize / 4
-                bytes[frameSize + chromaIndex] = u
-                bytes[frameSize + chromaSize + chromaIndex] = v
-            }
-            chromaIndex++
-        }
+        Yuv420FrameConverter.convert(
+            pixels = pixels,
+            width = width,
+            height = height,
+            stride = stride,
+            sliceHeight = sliceHeight,
+            semiPlanar = colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
+            output = bytes
+        )
         return bytes
     }
 }
