@@ -61,7 +61,7 @@ fun CineMakerHome() {
     var poseNotice by remember { mutableStateOf<String?>(null) }
     var posePoints by remember { mutableStateOf<List<ActorPosePoint>>(emptyList()) }
     var actorRig by remember { mutableStateOf<ActorRigModel?>(null) }
-    var motionConstraints by remember { mutableStateOf<ActorMotionConstraints?>(null) }
+    var motionConstraints by remember { mutableStateOf<ActorMotionConstraints?>(null) }\n    var motionStyle by remember { mutableStateOf(ActorMotionStyle.WALK) }\n    var motionPreviewProgress by remember { mutableFloatStateOf(0.25f) }
     var poseAspectRatio by remember { mutableFloatStateOf(0.75f) }
     var isAnalyzingPose by remember { mutableStateOf(false) }
     var isRendering by remember { mutableStateOf(false) }
@@ -224,6 +224,44 @@ fun CineMakerHome() {
                                                 if (limits.isSafeToPlan) "محدودیت‌های هندسی حرکت محاسبه شد: ${limits.joints.count { it.enabled }} مفصل و ${limits.bones.count { it.enabled }} قطعهٔ اندامی قابل استفاده‌اند. این مرحله هنوز حرکت پیکسلی تولید نمی‌کند."
                                                 else (limits.disabledReason ?: "اطلاعات بدن برای برنامه‌ریزی حرکت کافی نیست."),
                                                 color = if (limits.isSafeToPlan) Gold else Color.LightGray,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        motionConstraints?.takeIf { it.isSafeToPlan }?.let { limits ->
+                                            Text("آزمایش مسیر مفصلی (پیش‌نمایش اسکلت، نه انیمیشن عکس)", color = Gold, style = MaterialTheme.typography.titleSmall)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                listOf(
+                                                    ActorMotionStyle.IDLE to "ایستادن",
+                                                    ActorMotionStyle.WALK to "راه‌رفتن",
+                                                    ActorMotionStyle.TURN to "چرخش",
+                                                    ActorMotionStyle.WAVE to "دست تکان‌دادن"
+                                                ).forEach { (style, label) ->
+                                                    OutlinedButton(
+                                                        onClick = { motionStyle = style },
+                                                        modifier = Modifier.weight(1f),
+                                                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
+                                                        colors = ButtonDefaults.outlinedButtonColors(
+                                                            contentColor = if (motionStyle == style) Gold else Color.LightGray
+                                                        )
+                                                    ) { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                                }
+                                            }
+                                            Text("فاز حرکت: ${(motionPreviewProgress * 100).toInt()}٪", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                            Slider(value = motionPreviewProgress, onValueChange = { motionPreviewProgress = it })
+                                            val plannedPose = ActorMotionPlanner.poseAt(
+                                                rig, limits, motionStyle, motionPreviewProgress
+                                            )
+                                            if (plannedPose.isUsable) {
+                                                PoseSkeletonPreview(
+                                                    points = plannedPose.joints.map {
+                                                        ActorPosePoint(it.x, it.y, it.depth, it.confidence)
+                                                    },
+                                                    aspectRatio = poseAspectRatio
+                                                )
+                                            }
+                                            Text(
+                                                plannedPose.warning ?: "مسیر مفصلی آماده است.",
+                                                color = Color.LightGray,
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                         }
