@@ -371,30 +371,38 @@ object StillImageVideoExporter {
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 ?: error("مدت فایل MP4 قابل خواندن نیست.")
             check(duration >= expectedSeconds * 850L) { "مدت ویدئوی خروجی ناقص است." }
-            val times = listOf(250L, (duration / 2L).coerceAtLeast(250L))
-            var validFrame = false
+            val times = listOf(
+                150L,
+                (duration / 2L).coerceAtLeast(150L),
+                (duration - 150L).coerceAtLeast(150L)
+            ).distinct()
+            var validFrames = 0
             for (time in times) {
                 val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
                 try {
                     var visible = 0
                     var total = 0
-                    val sx = (frame.width / 20).coerceAtLeast(1)
-                    val sy = (frame.height / 20).coerceAtLeast(1)
+                    val sx = (frame.width / 24).coerceAtLeast(1)
+                    val sy = (frame.height / 24).coerceAtLeast(1)
                     var y = 0
                     while (y < frame.height) {
                         var x = 0
                         while (x < frame.width) {
                             val p = frame.getPixel(x, y)
                             if (((p shr 16) and 255) + ((p shr 8) and 255) + (p and 255) > 30) visible++
-                            total++; x += sx
+                            total++
+                            x += sx
                         }
                         y += sy
                     }
-                    if (total > 0 && visible.toFloat() / total >= 0.005f) validFrame = true
-                } finally { if (!frame.isRecycled) frame.recycle() }
-                if (validFrame) break
+                    if (total > 0 && visible.toFloat() / total >= 0.005f) validFrames++
+                } finally {
+                    if (!frame.isRecycled) frame.recycle()
+                }
             }
-            check(validFrame) { "کنترل کیفیت رد شد: فریم‌های MP4 سیاه یا غیرقابل‌خواندن هستند؛ فایل منتشر نشد." }
+            check(validFrames >= 2) {
+                "کنترل کیفیت رد شد: حداقل دو فریم از ابتدا، میانه و انتهای MP4 باید تصویر قابل‌مشاهده داشته باشند؛ فایل منتشر نشد."
+            }
         } catch (e: Exception) {
             throw IllegalStateException("اعتبارسنجی نهایی ویدئو ناموفق بود: " + (e.message ?: "خطای رمزگشایی MP4"), e)
         } finally { try { retriever.release() } catch (_: Exception) {} }
