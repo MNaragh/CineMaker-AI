@@ -209,7 +209,7 @@ object StillImageVideoExporter {
             if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio, durationSeconds)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f)) { encoded ->
+                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f), transitionStyle) { encoded ->
                     onProgress(40 + (encoded * 58 / 100))
                 }
             }
