@@ -230,12 +230,17 @@ fun CineMakerHome() {
                                             )
                                         }
                                         motionConstraints?.takeIf { it.isSafeToPlan }?.let { limits ->
-                                            Text("آزمایش مسیر مفصلی (پیش‌نمایش اسکلت، نه انیمیشن عکس)", color = Gold, style = MaterialTheme.typography.titleSmall)
+                                            Text("انتخاب حرکت بدن برای خروجی MP4", color = Gold, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                "این انتخاب در حالت «قرار دادن سوژه در محیط» روی لایهٔ سوژه اعمال می‌شود؛ پیش‌نمایش زیر فقط مسیر اسکلت را نشان می‌دهد.",
+                                                color = Color.LightGray,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 listOf(
                                                     ActorMotionStyle.IDLE to "ایستادن",
                                                     ActorMotionStyle.WALK to "راه‌رفتن",
-                                                    ActorMotionStyle.TURN to "چرخش",
+                                                    ActorMotionStyle.TURN to "حرکت چرخشی",
                                                     ActorMotionStyle.WAVE to "دست تکان‌دادن"
                                                 ).forEach { (style, label) ->
                                                     OutlinedButton(
