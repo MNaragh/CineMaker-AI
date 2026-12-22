@@ -453,7 +453,8 @@ fun CineMakerHome() {
                                                 transitionStyle = transitionStyle,
                                                 subjectScale = subjectScale,
                                                 subjectHorizontal = subjectHorizontal,
-                                                subjectBottom = subjectBottom
+                                                subjectBottom = subjectBottom,
+                                                actorMotionStyle = motionStyle
                                             ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
