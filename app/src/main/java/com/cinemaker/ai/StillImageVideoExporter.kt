@@ -497,21 +497,27 @@ object StillImageVideoExporter {
             val py = (y.toFloat() / grid * (depthMap.height - 1)).toInt().coerceIn(0, depthMap.height - 1)
             ((pixels[py * depthMap.width + px] ushr 24) and 0xFF) / 255f
         }
-        // A small 3x3 neighborhood filter suppresses isolated depth spikes that can
-        // otherwise create visible ripples or tearing along faces and thin edges.
+        // Edge-aware 3x3 smoothing suppresses isolated depth spikes while avoiding
+        // the heavy cross-edge blur of a plain Gaussian filter. Keeping foreground /
+        // background boundaries sharper reduces facial and hairline deformation.
         return FloatArray(raw.size) { index ->
             val x = index % (grid + 1)
             val y = index / (grid + 1)
+            val center = raw[index]
             var sum = 0f
-            var weight = 0f
+            var weightSum = 0f
             for (dy in -1..1) for (dx in -1..1) {
                 val nx = (x + dx).coerceIn(0, grid)
                 val ny = (y + dy).coerceIn(0, grid)
-                val w = if (dx == 0 && dy == 0) 4f else if (dx == 0 || dy == 0) 2f else 1f
-                sum += raw[ny * (grid + 1) + nx] * w
-                weight += w
+                val neighbor = raw[ny * (grid + 1) + nx]
+                val spatialWeight = if (dx == 0 && dy == 0) 4f else if (dx == 0 || dy == 0) 2f else 1f
+                val depthDifference = neighbor - center
+                val rangeWeight = 1f / (1f + depthDifference * depthDifference * 144f)
+                val weight = spatialWeight * rangeWeight
+                sum += neighbor * weight
+                weightSum += weight
             }
-            sum / weight
+            if (weightSum > 0f) sum / weightSum else center
         }
     }
 
