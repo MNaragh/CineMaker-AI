@@ -47,6 +47,15 @@ jobs:
             "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite" \
             -o app/src/main/assets/selfie_segmenter.tflite
           echo "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b  app/src/main/assets/selfie_segmenter.tflite" | sha256sum -c -
+      - name: Generate CI-only debug signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/ci-debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
       - name: Run actor motion unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
