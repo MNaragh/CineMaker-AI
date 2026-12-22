@@ -90,11 +90,15 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
                     val contentDepth = Bitmap.createBitmap(
                         rotatedFull, rotatedLeft, rotatedTop, rotatedWidth, rotatedHeight
                     )
-                    try {
-                        Bitmap.createScaledBitmap(contentDepth, source.width, source.height, true)
-                    } finally {
-                        if (!contentDepth.isRecycled) contentDepth.recycle()
+                    val scaledDepth = Bitmap.createScaledBitmap(
+                        contentDepth, source.width, source.height, true
+                    )
+                    // createScaledBitmap may return the input instance when dimensions match.
+                    // Do not recycle a bitmap that is being returned to the caller.
+                    if (scaledDepth !== contentDepth && !contentDepth.isRecycled) {
+                        contentDepth.recycle()
                     }
+                    scaledDepth
                 } finally {
                     if (!rotatedFull.isRecycled) rotatedFull.recycle()
                     if (!depth.isRecycled) depth.recycle()
