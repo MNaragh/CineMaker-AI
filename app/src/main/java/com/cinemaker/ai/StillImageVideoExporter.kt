@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -133,6 +134,8 @@ object StillImageVideoExporter {
                 } finally {
                     estimator.close()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // A partial set of depth maps would misalign maps with scene indices.
                 // Discard it and safely render every scene without depth displacement.
