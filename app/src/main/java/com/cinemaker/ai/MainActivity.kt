@@ -54,6 +54,8 @@ fun CineMakerHome() {
     var depthMap by remember { mutableStateOf<Bitmap?>(null) }
     var isBuilding3d by remember { mutableStateOf(false) }
     var page by remember { mutableIntStateOf(0) }
+    var backendStatus by remember { mutableStateOf("اتصال ابری هنوز پیکربندی نشده است؛ امکانات آفلاین مستقل کار می‌کنند.") }
+    var isCheckingBackend by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -174,6 +176,32 @@ fun CineMakerHome() {
                             )
                             Text("این مدل برجسته‌سازی سه‌بعدی از یک عکس است؛ بخش‌های پنهان پشت سوژه بازسازی قطعی نمی‌شوند. خروجی MP4 فعلی هنوز از رندر دوبعدی استفاده می‌کند.",
                                 color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("اتصال هوش مصنوعی ابری", color = Gold, style = MaterialTheme.typography.titleMedium)
+                                Text(backendStatus, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(
+                                    enabled = !isCheckingBackend,
+                                    onClick = {
+                                        isCheckingBackend = true
+                                        scope.launch {
+                                            backendStatus = try {
+                                                AiBackendClient.checkHealth()
+                                            } catch (error: Exception) {
+                                                "بررسی اتصال ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                            } finally {
+                                                isCheckingBackend = false
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (isCheckingBackend) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    else Text("بررسی اتصال سرور")
+                                }
+                            }
                         }
                         Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
                         listOf("Indoor · Dolly In", "Indoor · Lateral Reveal", "Indoor · Soft Arc", "Indoor · Crane Rise", "Outdoor · Push Through", "Outdoor · Aerial Rise", "Outdoor · Tracking Shot", "Outdoor · Epic Pullback", "Dynamic · Vertical Chase", "Dynamic · Spiral Rise", "Dynamic · Rapid Orbit Chase", "Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out").forEach { item ->
