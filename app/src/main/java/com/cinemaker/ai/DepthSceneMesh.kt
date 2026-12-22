@@ -25,7 +25,8 @@ internal object DepthSceneMeshBuilder {
         rows: Int,
         depthScale: Float = 0.65f,
         discontinuityThreshold: Float = 0.22f,
-        sourceAspectRatio: Float = 9f / 16f
+        sourceAspectRatio: Float = 9f / 16f,
+        worldHeight: Float = 3.2f
     ): DepthSceneMesh {
         require(columns >= 2 && rows >= 2) { "Depth map must be at least 2x2." }
         require(depth.size == columns * rows) { "Depth map dimensions do not match its samples." }
@@ -35,6 +36,9 @@ internal object DepthSceneMeshBuilder {
         }
         require(sourceAspectRatio.isFinite() && sourceAspectRatio > 0f) {
             "Source aspect ratio must be finite and positive."
+        }
+        require(worldHeight.isFinite() && worldHeight > 0f) {
+            "World-space image height must be finite and positive."
         }
         require(depth.all { it.isFinite() }) { "Depth map contains non-finite samples." }
 
@@ -46,10 +50,11 @@ internal object DepthSceneMeshBuilder {
             val offset = i * 3
             // Keep the source image's physical proportions in the 3D plane.
             // Portrait images use a narrow X span; landscape images expand X.
-            val planeWidth = if (sourceAspectRatio <= 1f) sourceAspectRatio else 1f
-            val planeHeight = if (sourceAspectRatio <= 1f) 1f else 1f / sourceAspectRatio
+            val planeHeight = worldHeight
+            val planeWidth = if (sourceAspectRatio <= 1f) worldHeight * sourceAspectRatio else worldHeight
+            val landscapeHeight = if (sourceAspectRatio <= 1f) worldHeight else worldHeight / sourceAspectRatio
             positions[offset] = (x.toFloat() / (columns - 1) * 2f - 1f) * planeWidth
-            positions[offset + 1] = (1f - y.toFloat() / (rows - 1) * 2f) * planeHeight
+            positions[offset + 1] = (1f - y.toFloat() / (rows - 1) * 2f) * landscapeHeight
             positions[offset + 2] = (normalizedDepth - 0.5f) * depthScale
             val uvOffset = i * 2
             textureCoordinates[uvOffset] = x.toFloat() / (columns - 1)
