@@ -22,6 +22,13 @@ internal object CameraTrajectory {
         else -> CameraPath.EPIC_ARC
     }
 
+    /** A single depth-from-one-photo mesh has no back surfaces for a true 360° orbit. */
+    fun validateSingleViewPreset(preset: String) {
+        require(pathForPreset(preset) != CameraPath.ORBIT_360) {
+            "Orbit 360° هنوز برای عکس تک‌نما پشتیبانی واقعی ندارد؛ ابتدا بازسازی حجمی و سطوح پنهان لازم است."
+        }
+    }
+
     fun sample(path: CameraPath, progress: Float): CameraPose {
         require(progress.isFinite()) { "Camera progress must be finite." }
         val t = progress.coerceIn(0f, 1f)
