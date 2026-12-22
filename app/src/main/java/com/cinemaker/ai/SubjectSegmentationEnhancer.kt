@@ -195,18 +195,22 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
             var fullMask: Bitmap? = null
             var cutout: Bitmap? = null
             try {
-                squareMask = Bitmap.createBitmap(INPUT, INPUT, Bitmap.Config.ARGB_8888)
-                squareMask.setPixels(maskPixels, 0, INPUT, 0, 0, INPUT, INPUT)
-                croppedMask = Bitmap.createBitmap(squareMask, offsetX, offsetY, fittedWidth, fittedHeight)
-                fullMask = Bitmap.createScaledBitmap(croppedMask, source.width, source.height, true)
-                cutout = source.copy(Bitmap.Config.ARGB_8888, true)
+                val square = Bitmap.createBitmap(INPUT, INPUT, Bitmap.Config.ARGB_8888)
+                squareMask = square
+                square.setPixels(maskPixels, 0, INPUT, 0, 0, INPUT, INPUT)
+                val crop = Bitmap.createBitmap(square, offsetX, offsetY, fittedWidth, fittedHeight)
+                croppedMask = crop
+                val scaledMask = Bitmap.createScaledBitmap(crop, source.width, source.height, true)
+                fullMask = scaledMask
+                val outputBitmap = source.copy(Bitmap.Config.ARGB_8888, true)
                     ?: throw IllegalStateException("ساخت لایه شفاف سوژه ناموفق بود.")
+                cutout = outputBitmap
                 val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                     xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
                 }
-                Canvas(cutout).drawBitmap(fullMask, 0f, 0f, maskPaint)
+                Canvas(outputBitmap).drawBitmap(scaledMask, 0f, 0f, maskPaint)
                 maskPaint.xfermode = null
-                return cutout.also { cutout = null }
+                return outputBitmap.also { cutout = null }
             } finally {
                 cutout?.let { if (!it.isRecycled) it.recycle() }
                 fullMask?.let { if (!it.isRecycled && it !== croppedMask && it !== squareMask) it.recycle() }
