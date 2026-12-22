@@ -63,7 +63,13 @@ fun CineMakerHome() {
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         imageUri = it
-        if (it != null) { notice = "عکس انتخاب شد."; depthPhoto = null; depthMap = null }
+        if (it != null) {
+            notice = "عکس انتخاب شد."
+            depthPhoto?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+            depthMap?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+            depthPhoto = null
+            depthMap = null
+        }
     }
     val environmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         environmentUris = uris.distinct().take(5)
@@ -152,11 +158,14 @@ fun CineMakerHome() {
                                             val selected = imageUri
                                             if (selected != null) {
                                                 isBuilding3d = true
+                                                depthPhoto?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+                                                depthMap?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
                                                 depthPhoto = null
                                                 depthMap = null
                                                 notice = "در حال تحلیل عمق عکس و ساخت مش سه‌بعدی روی گوشی…"
                                                 scope.launch {
                                                     var loaded: Bitmap? = null
+                                                    var photoFor3d: Bitmap? = null
                                                     try {
                                                         val decoded = withContext(Dispatchers.IO) {
                                                             context.contentResolver.openInputStream(selected).use { stream ->
@@ -166,20 +175,22 @@ fun CineMakerHome() {
                                                         }
                                                         loaded = decoded
                                                         val maxSide = maxOf(decoded.width, decoded.height)
-                                                        val photoFor3d = if (maxSide > 768) {
+                                                        photoFor3d = if (maxSide > 768) {
                                                             val ratio = 768f / maxSide
                                                             Bitmap.createScaledBitmap(decoded,
                                                                 (decoded.width * ratio).toInt().coerceAtLeast(1),
                                                                 (decoded.height * ratio).toInt().coerceAtLeast(1), true)
                                                         } else decoded
-                                                        if (photoFor3d !== decoded) decoded.recycle()
+                                                        if (photoFor3d !== decoded && !decoded.isRecycled) decoded.recycle()
                                                         val estimator = DepthAnythingEstimator(context)
-                                                        val estimatedDepth = try { estimator.estimate(photoFor3d) } finally { estimator.close() }
+                                                        val estimatedDepth = try { estimator.estimate(photoFor3d!!) } finally { estimator.close() }
                                                         depthPhoto = photoFor3d
+                                                        photoFor3d = null
                                                         depthMap = estimatedDepth
                                                         notice = "مدل برجسته سه‌بعدی ساخته شد؛ دوربین در پیش‌نمایش حرکت می‌کند."
                                                     } catch (error: Exception) {
-                                                        loaded?.recycle()
+                                                        photoFor3d?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+                                                        loaded?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
                                                         notice = "ساخت مدل سه‌بعدی ناموفق بود: " + (error.message ?: "خطای نامشخص")
                                                     } finally {
                                                         isBuilding3d = false
