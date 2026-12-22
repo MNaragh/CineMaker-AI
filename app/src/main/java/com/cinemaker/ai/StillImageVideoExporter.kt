@@ -64,7 +64,7 @@ object StillImageVideoExporter {
         color = android.graphics.Color.argb(105, 0, 0, 0)
     }
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, onProgress: (Int) -> Unit = {}, subjectOverEnvironment: Boolean = false): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
