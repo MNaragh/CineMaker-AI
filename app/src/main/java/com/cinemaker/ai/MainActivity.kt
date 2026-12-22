@@ -50,7 +50,7 @@ fun CineMakerHome() {
     var useSubjectAsActor by remember { mutableStateOf(false) }
     var environmentVideoUri by remember { mutableStateOf<Uri?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
-    var preset by remember { mutableStateOf("Epic Shot") }
+    var preset by remember { mutableStateOf("Auto · Smart Director") }
     var durationSeconds by remember { mutableIntStateOf(5) }
     var motionIntensity by remember { mutableFloatStateOf(1f) }
     var transitionStyle by remember { mutableStateOf("Crossfade") }
@@ -392,33 +392,66 @@ fun CineMakerHome() {
                         }
 
                         Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
-                        listOf("Auto · Smart Director", "Indoor · Dolly In", "Indoor · Lateral Reveal", "Indoor · Soft Arc", "Indoor · Crane Rise", "Outdoor · Push Through", "Outdoor · Aerial Rise", "Outdoor · Tracking Shot", "Outdoor · Epic Pullback", "Dynamic · Vertical Chase", "Dynamic · Spiral Rise", "Dynamic · Rapid Orbit Chase", "Dynamic · Corkscrew", "Dynamic · Jib Reveal", "Dynamic · Snap Zoom", "Dynamic · Roll & Rise", "Dynamic · Speed Ramp", "Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out", "Cinematic Push-In", "Cinematic · S-Curve", "Cinematic · Parallax Sweep", "Cinematic · Orbit Arc", "Cinematic · Dolly Zoom", "Reverse Dolly", "Diagonal Reveal", "Handheld Drift", "Whip Pan").forEach { item ->
+                        Text(
+                            "حرکت‌ها از یک یا چند تصویر ثابت ساخته می‌شوند؛ بنابراین جابه‌جایی دوربین در فضای تصویر و پارالاکس 2.5D است، نه گردش واقعی دوربین در محیط سه‌بعدی.",
+                            color = Color(0xFF526277), style = MaterialTheme.typography.bodySmall
+                        )
+                        listOf(
+                            Triple("Auto · Smart Director", "کارکرد: بر اساس ترکیب‌بندی و نقشه عمق، یکی از حرکت‌های ملایم را خودکار انتخاب می‌کند.", "مناسب: کلیپ‌های عمومی، عکس‌های خانوادگی و زمانی که نمی‌خواهی حرکت را دستی انتخاب کنی."),
+                            Triple("Indoor · Dolly In", "کارکرد: نزدیک‌شدن آرام و تدریجی قاب به سوژه.", "مناسب: پرتره، محصول، نماهای احساسی و معرفی سوژه."),
+                            Triple("Indoor · Lateral Reveal", "کارکرد: حرکت افقی محدود برای آشکارشدن تدریجی بخش دیگری از قاب.", "مناسب: معماری، فضای داخلی، منظره و عکس‌های عریض."),
+                            Triple("Indoor · Crane Rise", "کارکرد: بالا رفتن نرم قاب با بزرگ‌نمایی کنترل‌شده.", "مناسب: ساختمان، طبیعت، جمعیت و نماهایی که می‌خواهی حس شکوه بدهند."),
+                            Triple("Outdoor · Tracking Shot", "کارکرد: حرکت افقی شبیه دنبال‌کردن سوژه؛ فقط در محدوده تصویر موجود.", "مناسب: عکس‌های ورزشی، خودرو، خیابان و سوژه‌های نزدیک به یک‌سوی قاب."),
+                            Triple("Outdoor · Epic Pullback", "کارکرد: عقب‌نشینی و بازترشدن قاب برای نمایش بخش بیشتری از تصویر.", "مناسب: منظره، گروه، ساختمان و پایان‌بندی کلیپ."),
+                            Triple("Drone Fly-In", "کارکرد: نزدیک‌شدن مورب و رو به پایین با حس حرکت پهپادی؛ پرواز آزاد یا تولید فضای خارج از عکس انجام نمی‌شود.", "مناسب: منظره، نمای شهری و عکس‌هایی با عمق قابل‌تشخیص."),
+                            Triple("Orbit 360°", "کارکرد: قوس و چرخش محدود تصویر برای القای حرکت دورانی؛ چرخش واقعی ۳۶۰ درجه دور سوژه نیست.", "مناسب: پرتره و سوژه مرکزی با پس‌زمینه نسبتاً واضح؛ در عکس‌های شلوغ احتمال اعوجاج بیشتر است."),
+                            Triple("Cinematic Push-In", "کارکرد: نزدیک‌شدن سینمایی با شتاب نرم و تأکید بر مرکز قاب.", "مناسب: چهره، جزئیات محصول، لحظه‌های احساسی و تیزر کوتاه."),
+                            Triple("Whip Pan", "کارکرد: پن سریع و کوتاه افقی با حس انرژی و تغییر ناگهانی توجه.", "مناسب: کلیپ‌های پرتحرک، ورزشی و تدوین‌های ضرب‌آهنگ‌دار؛ برای پرتره آرام پیشنهاد نمی‌شود.")
+                        ).forEach { (item, function, usage) ->
                             val selected = preset == item
-                            Surface(onClick = { preset = item }, color = if (selected) Color(0xFF247F83) else Color.White,
-                                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item, Modifier.weight(1f), color = if (selected) Color.White else Color(0xFF243247), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                                    if (selected) Text("انتخاب‌شده", color = Gold)
+                            Surface(
+                                onClick = { preset = item },
+                                color = if (selected) Color(0xFFE0F2F1) else Color.White,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) Color(0xFF247F83) else Color(0xFFD5DFEA)
+                                )
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(item, Modifier.weight(1f), color = Color(0xFF1D2940),
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                        if (selected) Text("انتخاب‌شده", color = Color(0xFF176B70),
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                    }
+                                    Text(function, color = Color(0xFF334155), style = MaterialTheme.typography.bodySmall)
+                                    Text(usage, color = Color(0xFF526277), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
                         Text("نوع گذار بین صحنه‌ها", style = MaterialTheme.typography.titleLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            listOf("Crossfade" to "ترکیب نرم", "Cut" to "برش مستقیم", "Fade to Black" to "فید به سیاهی").forEach { (value, label) ->
-                                Surface(
-                                    onClick = { transitionStyle = value },
-                                    color = if (transitionStyle == value) Color(0xFF3B3021) else Panel,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        label,
-                                        Modifier.padding(horizontal = 8.dp, vertical = 13.dp),
-                                        color = if (transitionStyle == value) Color.White else Color(0xFF243247),
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        textAlign = TextAlign.Center
-                                    )
+                        listOf(
+                            Triple("Crossfade", "ترکیب نرم", "دو تصویر برای مدت کوتاه روی هم محو می‌شوند؛ مناسب کلیپ‌های چندعکسی و روایت آرام."),
+                            Triple("Cut", "برش مستقیم", "تصویر بعدی بی‌درنگ جای قبلی را می‌گیرد؛ مناسب تدوین سریع، ورزشی و ضرب‌آهنگ‌دار."),
+                            Triple("Fade to Black", "فید به سیاهی", "تصویر به سیاهی می‌رود و صحنه بعد ظاهر می‌شود؛ مناسب پایان یا جداسازی فصل‌های یک کلیپ.")
+                        ).forEach { (value, label, description) ->
+                            val selected = transitionStyle == value
+                            Surface(
+                                onClick = { transitionStyle = value },
+                                color = if (selected) Color(0xFFE0F2F1) else Panel,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) Color(0xFF247F83) else Color(0xFFD5DFEA)
+                                )
+                            ) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("$label\${if (selected) "  •  انتخاب‌شده" else ""}",
+                                        color = Color(0xFF1D2940), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                    Text(description, color = Color(0xFF526277), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
