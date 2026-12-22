@@ -64,7 +64,7 @@ object StillImageVideoExporter {
         color = android.graphics.Color.argb(105, 0, 0, 0)
     }
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, transitionStyle: String = "Crossfade", onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, transitionStyle: String = "Crossfade", subjectScale: Float = 1f, subjectHorizontal: Float = 0.5f, subjectBottom: Float = 0.94f, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
@@ -97,7 +97,7 @@ object StillImageVideoExporter {
                         }
                         require(backgrounds.isNotEmpty()) { "هیچ تصویر محیطی قابل استفاده‌ای پیدا نشد." }
                         backgrounds.forEachIndexed { index, background ->
-                            bitmaps += composeSubjectOverEnvironment(background, foreground)
+                            bitmaps += composeSubjectOverEnvironment(background, foreground, subjectScale, subjectHorizontal, subjectBottom)
                             if (!background.isRecycled) background.recycle()
                             onProgress(15 + ((index + 1) * 10 / backgrounds.size))
                         }
@@ -237,7 +237,7 @@ object StillImageVideoExporter {
      * The subject remains a still cutout; depth-aware camera motion later animates the
      * composite. This is not independent body animation or full 3D reconstruction.
      */
-    private fun composeSubjectOverEnvironment(background: Bitmap, subject: Bitmap): Bitmap {
+    private fun composeSubjectOverEnvironment(background: Bitmap, subject: Bitmap, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float): Bitmap {
         val pixels = IntArray(subject.width * subject.height)
         subject.getPixels(pixels, 0, subject.width, 0, 0, subject.width, subject.height)
         var left = subject.width
