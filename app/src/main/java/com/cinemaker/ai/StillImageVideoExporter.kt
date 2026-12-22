@@ -297,13 +297,21 @@ object StillImageVideoExporter {
                 val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: continue
                 val maxSide = maxOf(frame.width, frame.height)
-                val bounded = if (maxSide > 1280) {
-                    val scale = 1280f / maxSide
-                    Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1),
-                        (frame.height * scale).toInt().coerceAtLeast(1), true).also {
-                        if (it !== frame) frame.recycle()
-                    }
-                } else frame
+                val bounded = try {
+                    if (maxSide > 1280) {
+                        val scale = 1280f / maxSide
+                        Bitmap.createScaledBitmap(
+                            frame,
+                            (frame.width * scale).toInt().coerceAtLeast(1),
+                            (frame.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                    } else frame
+                } catch (error: Throwable) {
+                    if (!frame.isRecycled) frame.recycle()
+                    throw error
+                }
+                if (bounded !== frame && !frame.isRecycled) frame.recycle()
                 frames += bounded
             }
             require(frames.isNotEmpty()) { "از ویدئوی محیط هیچ فریم قابل خواندنی استخراج نشد." }
