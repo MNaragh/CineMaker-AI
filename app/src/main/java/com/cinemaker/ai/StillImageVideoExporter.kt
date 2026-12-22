@@ -731,8 +731,18 @@ object StillImageVideoExporter {
             val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
             bytes[yPos++] = y.coerceIn(0, 255).toByte()
             if (row % 2 == 0 && col % 2 == 0) {
-                val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-                val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
+                // NV12 stores one chroma pair for each 2×2 luma block.
+                // Average all four source pixels instead of sampling only the top-left
+                // pixel, reducing colored-edge artifacts in the encoded MP4.
+                val p01 = pixels[row * width + col + 1]
+                val nextRow = (row + 1) * width
+                val p10 = pixels[nextRow + col]
+                val p11 = pixels[nextRow + col + 1]
+                val avgR = (r + ((p01 shr 16) and 255) + ((p10 shr 16) and 255) + ((p11 shr 16) and 255)) / 4
+                val avgG = (g + ((p01 shr 8) and 255) + ((p10 shr 8) and 255) + ((p11 shr 8) and 255)) / 4
+                val avgB = (b + (p01 and 255) + (p10 and 255) + (p11 and 255)) / 4
+                val u = ((-38 * avgR - 74 * avgG + 112 * avgB + 128) shr 8) + 128
+                val v = ((112 * avgR - 94 * avgG - 18 * avgB + 128) shr 8) + 128
                 bytes[uvPos++] = u.coerceIn(0, 255).toByte()
                 bytes[uvPos++] = v.coerceIn(0, 255).toByte()
             }
