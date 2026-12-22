@@ -685,6 +685,11 @@ object StillImageVideoExporter {
         "Earth Zoom-Out" -> CameraMove(1.55f, 1.0f)
         "Drone Fly-In" -> CameraMove(1.35f, 1.12f, travelY = 0.10f)
         "Orbit 360°" -> CameraMove(1.18f, 1.18f, travelX = 0.045f, rollDegrees = 1.2f, arcAmount = 1f)
+        "Cinematic Push-In" -> CameraMove(1.02f, 1.42f, travelY = -0.035f, arcAmount = 0.35f)
+        "Reverse Dolly" -> CameraMove(1.42f, 1.02f, travelX = -0.045f, arcAmount = 0.25f)
+        "Diagonal Reveal" -> CameraMove(1.22f, 1.18f, travelX = 0.14f, travelY = 0.12f, arcAmount = 0.6f)
+        "Handheld Drift" -> CameraMove(1.12f, 1.16f, travelX = 0.035f, travelY = 0.025f, rollDegrees = 0.7f, arcAmount = 0.5f)
+        "Whip Pan" -> CameraMove(1.18f, 1.30f, travelX = 0.22f, rollDegrees = 2.5f, continuousRollDegrees = -1.5f, rapid = true)
         else -> CameraMove(1.0f, 1.20f, travelX = -0.025f)
     }
 
