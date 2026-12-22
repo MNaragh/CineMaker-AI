@@ -17,7 +17,7 @@ internal object Yuv420FrameConverter {
     ): Int {
         require(width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0)
         require(stride >= width && sliceHeight >= height && stride % 2 == 0 && sliceHeight % 2 == 0)
-        require(pixels.size >= width.toLong() * height.toLong())
+        require(pixels.size.toLong() >= width.toLong() * height.toLong())
         val ySizeLong = stride.toLong() * sliceHeight.toLong()
         val chromaStride = if (semiPlanar) stride else stride / 2
         val chromaHeight = sliceHeight / 2
