@@ -270,10 +270,12 @@ internal object Matrix4 {
         require(sl > 0f) { "Up vector must not be parallel to view direction." }
         sx/=sl; sy/=sl; sz/=sl
         val ux=sy*fnz-sz*fny; val uy=sz*fnx-sx*fnz; val uz=sx*fny-sy*fnx
+        // OpenGL consumes column-major matrices. Keep the camera basis vectors
+        // in columns, with the eye translation in the final column.
         return floatArrayOf(
-            sx,ux,-fnx,0f,
-            sy,uy,-fny,0f,
-            sz,uz,-fnz,0f,
+            sx,sy,sz,0f,
+            ux,uy,uz,0f,
+            -fnx,-fny,-fnz,0f,
             -(sx*eyeX+sy*eyeY+sz*eyeZ),
             -(ux*eyeX+uy*eyeY+uz*eyeZ),
             fnx*eyeX+fny*eyeY+fnz*eyeZ,1f
