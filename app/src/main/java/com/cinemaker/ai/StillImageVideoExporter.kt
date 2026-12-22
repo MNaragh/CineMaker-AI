@@ -59,7 +59,8 @@ object StillImageVideoExporter {
             ?: throw IllegalStateException("ساخت فایل خروجی در گالری ناموفق بود.")
         var tempAac: File? = null
         try {
-            if (audioSource != null) tempAac = transcodeAudioToAac(context, audioSource)
+            val selectedAudio = audioSource ?: environmentVideoSource?.takeIf { hasAudioTrack(context, it) }
+            if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
                 render(context, bitmaps, pfd.fileDescriptor, durationSeconds, tempAac, preset)
@@ -135,6 +136,20 @@ object StillImageVideoExporter {
         }
     }
 
+    /** Detect an audio track so silent environment videos do not fail an otherwise valid export. */
+    private fun hasAudioTrack(context: Context, source: Uri): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, source, null)
+            (0 until extractor.trackCount).any { index ->
+                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            }
+        } catch (_: Exception) {
+            false
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+        }
+    }
     /** Decodes source audio (including WAV/PCM) and encodes AAC-LC into a temporary M4A container. */
     private fun transcodeAudioToAac(context: Context, source: Uri): File {
         val extractor = MediaExtractor()
