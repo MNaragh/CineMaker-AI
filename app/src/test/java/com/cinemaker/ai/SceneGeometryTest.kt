@@ -66,6 +66,17 @@ class SceneGeometryTest {
     }
 
     @Test
+    fun singleViewExportRejectsOrbitUntilHiddenSurfacesExist() {
+        try {
+            CameraTrajectory.validateSingleViewPreset("Orbit 360°")
+            throw AssertionError("Single-view 360 orbit must not be advertised as supported.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("سطوح پنهان"))
+        }
+        CameraTrajectory.validateSingleViewPreset("Epic Shot")
+    }
+
+    @Test
     fun orbitCameraMovesAroundWorldOriginAndClosesLoop() {
         val start = CameraTrajectory.sample(CameraPath.ORBIT_360, 0f)
         val middle = CameraTrajectory.sample(CameraPath.ORBIT_360, 0.25f)
