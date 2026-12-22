@@ -500,6 +500,8 @@ fun CineMakerHome() {
                                     isRendering = true
                                     renderProgress = 0
                                     resultUri = null
+                                    CineMakerErrorReporter.clearLatest(context)
+                                    errorReportText = null
                                     notice = "در حال آماده‌سازی رسانه‌ها…"
                                     scope.launch {
                                         try {
@@ -513,7 +515,10 @@ fun CineMakerHome() {
                                                 subjectHorizontal = subjectHorizontal,
                                                 subjectBottom = subjectBottom,
                                                 actorMotionStyle = motionStyle
-                                            ) { progress -> renderProgress = progress.coerceIn(0, 100) }
+                                            ) { progress ->
+                                                renderProgress = progress.coerceIn(0, 100)
+                                                errorReportText = CineMakerErrorReporter.latestText(context)
+                                            }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
                                             val savedReport = CineMakerErrorReporter.latestText(context)
