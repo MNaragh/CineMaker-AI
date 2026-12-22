@@ -127,15 +127,24 @@ fun CineMakerHome() {
                                 OutlinedButton(onClick = { environmentPicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (environmentUris.isEmpty()) "＋ افزودن چند عکس از محیط (حداکثر ۵ عکس)" else "✓ ${environmentUris.size} عکس محیط انتخاب شد")
                                 }
-                                if (environmentUris.isNotEmpty()) Text("عکس‌ها به‌ترتیب انتخاب، به‌صورت سکانس‌های متحرک با گذار نرم وارد MP4 می‌شوند.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                if (environmentUris.isNotEmpty()) {
+                                    Text("عکس‌ها به‌ترتیب انتخاب، به‌صورت سکانس‌های متحرک با گذار نرم وارد MP4 می‌شوند.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { environmentUris = emptyList() }) { Text("حذف عکس‌های محیط") }
+                                }
                                 OutlinedButton(onClick = { environmentVideoPicker.launch("video/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (environmentVideoUri == null) "＋ افزودن ویدئوی کوتاه از محیط (اختیاری)" else "✓ ویدئوی محیط انتخاب شد")
                                 }
-                                if (environmentVideoUri != null) Text("از ویدئوی محیط تا پنج فریم کلیدی استخراج و به سکانس اضافه می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                if (environmentVideoUri != null) {
+                                    Text("از ویدئوی محیط تا پنج فریم کلیدی استخراج و به سکانس اضافه می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { environmentVideoUri = null }) { Text("حذف ویدئوی محیط") }
+                                }
                                 OutlinedButton(onClick = { audioPicker.launch("audio/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (audioUri == null) "＋ انتخاب صدا (WAV / MP3 / M4A)" else "✓ صدا انتخاب شد")
                                 }
-                                if (audioUri != null) Text("صدا هنگام خروجی به AAC تبدیل می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                if (audioUri != null) {
+                                    Text("صدا هنگام خروجی به AAC تبدیل می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { audioUri = null }) { Text("حذف صدا") }
+                                }
                                 if (imageUri != null) {
                                     OutlinedButton(
                                         enabled = !isBuilding3d,
@@ -276,6 +285,14 @@ fun CineMakerHome() {
                                 }
                                 context.startActivity(intent)
                             }, modifier = Modifier.fillMaxWidth()) { Text("پخش ویدئوی ساخته‌شده") }
+                            OutlinedButton(onClick = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "video/mp4"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری ویدئو"))
+                            }, modifier = Modifier.fillMaxWidth()) { Text("اشتراک‌گذاری ویدئو") }
                         }
                     }
                     else -> Column(
