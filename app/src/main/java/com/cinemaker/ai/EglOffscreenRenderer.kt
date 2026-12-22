@@ -40,7 +40,7 @@ class EglOffscreenRenderer(
 
     init {
         require(width > 0 && height > 0) { "Render dimensions must be positive." }
-        require(!encoderInputSurface.isValid) { "MediaCodec input Surface is not valid." }
+        require(encoderInputSurface.isValid) { "MediaCodec input Surface is not valid." }
         initializeEgl()
         try {
             initializeGl()
@@ -64,17 +64,18 @@ class EglOffscreenRenderer(
 
         val projection = Matrix4.perspective(48f, width.toFloat() / height, 0.1f, 30f)
         val view = Matrix4.lookAt(0f, 1.15f, 5.2f, 0f, 0f, 0f, 0f, 1f, 0f)
-        val model = Matrix4.rotationY(rotationDegrees) * Matrix4.rotationX(-12f)
-        val mvp = projection * view * model
+        val model = Matrix4.multiply(Matrix4.rotationY(rotationDegrees), Matrix4.rotationX(-12f))
+        val mvp = Matrix4.multiply(Matrix4.multiply(projection, view), model)
 
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
         GLES20.glEnableVertexAttribArray(positionLocation)
         GLES20.glEnableVertexAttribArray(colorLocation)
-        vertexBuffer?.position(0)
-        GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, vertexBuffer)
-        vertexBuffer?.position(3)
-        GLES20.glVertexAttribPointer(colorLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, vertexBuffer)
+        val vertices = vertexBuffer ?: error("Renderer vertex data is unavailable.")
+        vertices.position(0)
+        GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, vertices)
+        vertices.position(3)
+        GLES20.glVertexAttribPointer(colorLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, vertices)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, VERTEX_COUNT)
         GLES20.glDisableVertexAttribArray(positionLocation)
         GLES20.glDisableVertexAttribArray(colorLocation)
@@ -281,12 +282,12 @@ internal object Matrix4 {
         return floatArrayOf(c,0f,-s,0f, 0f,1f,0f,0f, s,0f,c,0f, 0f,0f,0f,1f)
     }
 
-    operator fun FloatArray.times(other: FloatArray): FloatArray {
-        require(size == 16 && other.size == 16)
+    fun multiply(left: FloatArray, right: FloatArray): FloatArray {
+        require(left.size == 16 && right.size == 16)
         val out=FloatArray(16)
         for (col in 0..3) for (row in 0..3) {
             var sum=0f
-            for (k in 0..3) sum += this[k*4+row] * other[col*4+k]
+            for (k in 0..3) sum += left[k*4+row] * right[col*4+k]
             out[col*4+row]=sum
         }
         return out
