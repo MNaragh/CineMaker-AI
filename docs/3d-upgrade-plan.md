@@ -6,10 +6,10 @@ Do not publish or deliver another installable APK until the true-3D release gate
 
 ## Verified baseline (2026-12-22)
 
-- `DepthAnythingEstimator` produces a 256×256 relative-depth image. It does not produce metric depth, a watertight scene, hidden surfaces, or semantic object geometry.
+- `DepthAnythingEstimator` produces a 256×256 relative-depth image. `SceneReconstructionEvidence` now records that a single-view depth mesh represents only observed camera-facing surface vertices; it does not produce metric depth, a watertight scene, hidden surfaces, or semantic object geometry.
 - `DepthMeshSurfaceView` displaces one textured image grid in OpenGL ES. It is a useful depth-relief preview, but remains a single-view 2.5D surface.
-- `ActorPoseAnalyzer` detects 2D image landmarks. `ActorMotionPlanner` rotates selected 2D joint subtrees, and `ActorMeshDeformer` warps a transparent bitmap. This is not a 3D skeletal rig, volumetric body, facial animation, or generative motion.
-- `EglOffscreenRenderer` now provides an EGL/OpenGL ES off-screen feasibility path to a MediaCodec input Surface, including a perspective test scene and a separate indexed volumetric-mesh draw method. This is not yet a production scene-reconstruction pipeline.
+- `ActorPoseAnalyzer` detects normalized x/y/z landmarks. `ActorRig3D` now preserves those relative 3D joint coordinates and computes 3D bone directions/lengths, but z is not metric depth and no articulated 3D body renderer or animation is connected. The current planner/deformer still warps a transparent bitmap in 2D.
+- `EglOffscreenRenderer` now provides an EGL/OpenGL ES path to a MediaCodec input Surface. Indexed closed meshes can be rendered with depth testing and optional UV-textured materials. This is a renderer capability, not evidence that a photo-to-volumetric reconstruction model exists.
 - `StillImageVideoExporter` remains a separate production export path and still uses its existing image/actor composition and encoding flow; the EGL feasibility renderer must not be described as fully integrated into ordinary user exports until that integration is implemented and device-tested.
 - Subject extraction creates a cutout, but there is no background inpainting or reconstruction of surfaces hidden behind the subject.
 
@@ -56,10 +56,10 @@ Do not claim natural human animation until these are visibly demonstrated on var
 ## Implementation sequence
 
 1. **Renderer feasibility spike — implemented, validation pending:** the repository contains an EGL/OpenGL ES renderer that targets a MediaCodec input Surface, a deterministic perspective test scene, and an indexed volumetric-mesh draw path. The device instrumentation run must complete successfully before this spike is considered validated. The existing production exporter is not yet replaced by this renderer.
-2. **Scene geometry:** define the scene asset schema, confidence-aware depth processing, foreground/background layers, hole detection and inpainting interface. Add tests for camera projection, depth ordering and occlusion.
+2. **Scene geometry:** provenance/evidence schema is implemented for single-view visible surfaces. Remaining: per-pixel depth confidence, foreground/background layers, hole detection and an inpainting interface. Add tests for camera projection, depth ordering and occlusion.
 3. **Camera system:** implement camera rigs and trajectories in world space; test orbit and fly-in against a multi-object scene with visible parallax and correct occlusion.
 4. **Single-image reconstruction:** integrate a model/pipeline capable of generating unseen surfaces and coherent geometry. Compare generated views against the source and reject severe identity/shape drift.
-5. **Human 3D pipeline:** introduce a 3D body/face representation and temporally coherent motion. Keep the current 2D pipeline clearly marked legacy; do not pass it off as the new feature.
+5. **Human 3D pipeline:** relative 3D joint/bone data representation is implemented; remaining: calibrated body shape, volumetric body/face representation, articulation, temporal motion, identity preservation and a 3D renderer. Keep the current 2D bitmap warp clearly marked legacy.
 6. **Production integration:** add memory budgets, thermal/performance profiling, cancellation, progress, actionable diagnostics, audio muxing, and signature rendering.
 7. **Device validation:** test on the target Android phone, including long renders and failure cases, before producing a candidate APK.
 
@@ -78,4 +78,4 @@ A candidate is not releasable unless all of the following pass:
 
 ## Current status
 
-The repository now contains the EGL-to-MediaCodec feasibility renderer, a validated closed-surface mesh data model, and a volumetric-mesh rendering method. The latest workflow attempt was cancelled before unit/build and instrumentation completed, so the new path is not yet CI-verified. Next: complete the device test, integrate reconstructed scene assets into the production MP4 export path, and replace the 2D actor warp with a true articulated 3D body/face pipeline. No APK should be generated for user delivery until the full release gates are satisfied.
+The repository now contains the EGL-to-MediaCodec renderer, reusable volumetric buffers, optional UV-textured closed-mesh rendering, single-view surface provenance checks, and a relative 3D actor joint/bone representation. These are engineering foundations; there is still no hidden-surface generation model, no volumetric human asset, and no 3D body/face animation. The production MP4 path uses EGL for its depth-mesh frames but still composes the scene and actor through Canvas before submission. CI for the latest commits is pending. Next: verify texture rendering on the emulator, add confidence-aware reconstruction/inpainting, and replace the 2D actor warp with a true articulated 3D body/face pipeline. No APK should be generated for user delivery until the full release gates are satisfied.
