@@ -69,27 +69,36 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
                 val depth = Bitmap.createBitmap(OUTPUT_SIZE, OUTPUT_SIZE, Bitmap.Config.ALPHA_8)
                 depth.copyPixelsFromBuffer(ByteBuffer.wrap(raw))
 
-                // Remove the letterbox region from the relative-depth result before
-                // restoring the original photo's aspect ratio.
+                // The model output is rotated 90 degrees to match the source orientation.
+                // Rotate the letterbox rectangle as well: x' = N - (y + height), y' = x.
+                // Cropping with the unrotated offsets shifts portrait/landscape depth maps
+                // into the black padding and can produce severe facial/scene distortion.
                 val outputScale = OUTPUT_SIZE.toFloat() / INPUT_SIZE
-                val cropLeft = (offsetX * outputScale).toInt().coerceIn(0, OUTPUT_SIZE - 1)
-                val cropTop = (offsetY * outputScale).toInt().coerceIn(0, OUTPUT_SIZE - 1)
-                val cropWidth = (fittedWidth * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropLeft)
-                val cropHeight = (fittedHeight * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropTop)
-                // Preserve the model's existing orientation correction, then crop the
-                // letterbox in the same upright coordinates as the source image.
+                val rotatedLeft = ((INPUT_SIZE - offsetY - fittedHeight) * outputScale)
+                    .toInt().coerceIn(0, OUTPUT_SIZE - 1)
+                val rotatedTop = (offsetX * outputScale)
+                    .toInt().coerceIn(0, OUTPUT_SIZE - 1)
+                val rotatedWidth = (fittedHeight * outputScale)
+                    .toInt().coerceIn(1, OUTPUT_SIZE - rotatedLeft)
+                val rotatedHeight = (fittedWidth * outputScale)
+                    .toInt().coerceIn(1, OUTPUT_SIZE - rotatedTop)
                 val rotatedFull = Bitmap.createBitmap(
                     depth, 0, 0, depth.width, depth.height,
                     Matrix().apply { postRotate(90f) }, false
                 )
-                val contentDepth = Bitmap.createBitmap(
-                    rotatedFull, cropLeft, cropTop, cropWidth, cropHeight
-                )
-                val scaled = Bitmap.createScaledBitmap(contentDepth, source.width, source.height, true)
-                if (depth !== rotatedFull) depth.recycle()
-                if (rotatedFull !== contentDepth) rotatedFull.recycle()
-                if (contentDepth !== scaled) contentDepth.recycle()
-                scaled
+                try {
+                    val contentDepth = Bitmap.createBitmap(
+                        rotatedFull, rotatedLeft, rotatedTop, rotatedWidth, rotatedHeight
+                    )
+                    try {
+                        Bitmap.createScaledBitmap(contentDepth, source.width, source.height, true)
+                    } finally {
+                        if (!contentDepth.isRecycled) contentDepth.recycle()
+                    }
+                } finally {
+                    if (!rotatedFull.isRecycled) rotatedFull.recycle()
+                    if (!depth.isRecycled) depth.recycle()
+                }
             } finally {
                 result.close()
             }
