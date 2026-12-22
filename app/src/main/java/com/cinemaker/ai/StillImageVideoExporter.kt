@@ -703,6 +703,33 @@ object StillImageVideoExporter {
         else -> CameraMove(1.0f, 1.20f, travelX = -0.025f)
     }
 
+    /**
+     * Offline shot suggestion from image composition and the available depth field.
+     * This is a conservative heuristic, not semantic scene understanding.
+     */
+    private fun smartCameraPreset(source: Bitmap, depthField: FloatArray?): String {
+        val aspect = source.width.toFloat() / source.height.coerceAtLeast(1)
+        var depthRange = 0f
+        if (depthField != null && depthField.isNotEmpty()) {
+            var low = 1f
+            var high = 0f
+            for (value in depthField) {
+                low = minOf(low, value)
+                high = maxOf(high, value)
+            }
+            depthRange = high - low
+        }
+        return when {
+            aspect < 0.72f && depthRange > 0.22f -> "Dynamic · Jib Reveal"
+            aspect < 0.72f -> "Cinematic Push-In"
+            aspect > 1.55f && depthRange > 0.18f -> "Cinematic · Parallax Sweep"
+            aspect > 1.55f -> "Outdoor · Tracking Shot"
+            depthRange > 0.30f -> "Cinematic · Orbit Arc"
+            depthRange > 0.16f -> "Cinematic · S-Curve"
+            else -> "Indoor · Dolly In"
+        }
+    }
+
     private fun buildDepthGrid(depthMap: Bitmap): FloatArray {
         val grid = 32
         val pixels = IntArray(depthMap.width * depthMap.height)
@@ -757,44 +784,45 @@ object StillImageVideoExporter {
         val scenePosition = raw * sources.size
         val sceneIndex = scenePosition.toInt().coerceIn(0, sources.lastIndex)
         val local = (scenePosition - sceneIndex).coerceIn(0f, 1f)
-        val move = cameraMove(preset)
+        val move = cameraMove(if (preset == "Auto · Smart Director") smartCameraPreset(sources[sceneIndex], depthFields.getOrNull(sceneIndex)) else preset)
         val p = if (move.rapid) local * local * local * (local * (local * 6f - 15f) + 10f) else smooth(local)
         val transition = if (sceneIndex < sources.lastIndex && transitionStyle != "Cut")
             ((local - 0.78f) / 0.22f).coerceIn(0f, 1f) else 0f
 
         fun drawLayer(sourceIndex: Int, layerLocal: Float, alpha: Int) {
             val source = sources[sourceIndex]
+            val layerMove = cameraMove(if (preset == "Auto · Smart Director") smartCameraPreset(source, depthFields.getOrNull(sourceIndex)) else preset)
             paint.alpha = alpha
             // Each incoming shot starts at its own opening camera position during the
             // cross-fade, rather than inheriting the outgoing shot's late-stage zoom.
             val t = layerLocal.coerceIn(0f, 1f)
-            val layerProgress = if (move.rapid) {
+            val layerProgress = if (layerMove.rapid) {
                 t * t * t * (t * (t * 6f - 15f) + 10f)
             } else smooth(t)
-            val zoomProgress = if (move.pathStyle == "snap_zoom") {
+            val zoomProgress = if (layerMove.pathStyle == "snap_zoom") {
                 val snap = smooth((t / 0.58f).coerceIn(0f, 1f))
                 (snap * 0.88f + layerProgress * 0.12f).coerceIn(0f, 1f)
             } else layerProgress
-            val zoom = 1f + (move.zoomStart - 1f + (move.zoomEnd - move.zoomStart) * zoomProgress) * motionIntensity
+            val zoom = 1f + (layerMove.zoomStart - 1f + (layerMove.zoomEnd - layerMove.zoomStart) * zoomProgress) * motionIntensity
             val wave = kotlin.math.sin(t * Math.PI).toFloat()
-            val arc = if (move.arcAmount != 0f) kotlin.math.sin(t * Math.PI * 2.0).toFloat() else 0f
+            val arc = if (layerMove.arcAmount != 0f) kotlin.math.sin(t * Math.PI * 2.0).toFloat() else 0f
             val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
             val w = source.width * base * zoom
             val h = source.height * base * zoom
-            val linearX = move.travelX * (layerProgress - 0.5f) * 2f
-            val linearY = -move.travelY * (layerProgress - 0.5f) * 2f
-            val pathX = when (move.pathStyle) {
+            val linearX = layerMove.travelX * (layerProgress - 0.5f) * 2f
+            val linearY = -layerMove.travelY * (layerProgress - 0.5f) * 2f
+            val pathX = when (layerMove.pathStyle) {
                 "s_curve" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.075f
                 "parallax" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.055f
                 "corkscrew" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.085f
                 "orbit_arc" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.085f
                 "handheld" -> linearX + kotlin.math.sin(t * Math.PI * 6.4).toFloat() * 0.0045f
                 "vertigo" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.018f
-                "speed_ramp" -> move.travelX * (smooth((t * 1.28f).coerceIn(0f, 1f)) - 0.5f) * 2f
-                "whip" -> move.travelX * ((smooth((t * 1.55f).coerceIn(0f, 1f)) * 1.65f) - 0.82f)
+                "speed_ramp" -> layerMove.travelX * (smooth((t * 1.28f).coerceIn(0f, 1f)) - 0.5f) * 2f
+                "whip" -> layerMove.travelX * ((smooth((t * 1.55f).coerceIn(0f, 1f)) * 1.65f) - 0.82f)
                 else -> linearX + arc * 0.018f
             }
-            val pathY = when (move.pathStyle) {
+            val pathY = when (layerMove.pathStyle) {
                 "parallax" -> linearY + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.018f
                 "corkscrew" -> linearY + kotlin.math.cos(t * Math.PI * 2.0).toFloat() * 0.032f
                 "orbit_arc" -> linearY + kotlin.math.sin(t * Math.PI).toFloat() * 0.028f
@@ -815,7 +843,7 @@ object StillImageVideoExporter {
             val left = (WIDTH - w) / 2f + driftX
             val top = (HEIGHT - h) / 2f + driftY
             canvas.save()
-            val roll = (move.rollDegrees * wave + move.continuousRollDegrees * layerLocal) * motionIntensity
+            val roll = (layerMove.rollDegrees * wave + layerMove.continuousRollDegrees * layerLocal) * motionIntensity
             canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
 
             val depthField = depthFields.getOrNull(sourceIndex)
