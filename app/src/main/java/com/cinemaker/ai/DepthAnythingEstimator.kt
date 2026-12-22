@@ -24,7 +24,23 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
     private val inputName = session.inputNames.first()
 
     suspend fun estimate(source: Bitmap): Bitmap = withContext(Dispatchers.Default) {
-        val inputBitmap = Bitmap.createScaledBitmap(source, INPUT_SIZE, INPUT_SIZE, true)
+        // Preserve the source aspect ratio: stretch-distorting a portrait face into a
+        // square model input can corrupt the estimated depth around facial features.
+        val scale = minOf(
+            INPUT_SIZE.toFloat() / source.width,
+            INPUT_SIZE.toFloat() / source.height
+        )
+        val fittedWidth = (source.width * scale).toInt().coerceIn(1, INPUT_SIZE)
+        val fittedHeight = (source.height * scale).toInt().coerceIn(1, INPUT_SIZE)
+        val offsetX = (INPUT_SIZE - fittedWidth) / 2
+        val offsetY = (INPUT_SIZE - fittedHeight) / 2
+        val inputBitmap = Bitmap.createBitmap(INPUT_SIZE, INPUT_SIZE, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(inputBitmap).apply {
+            drawColor(android.graphics.Color.BLACK)
+            val fitted = Bitmap.createScaledBitmap(source, fittedWidth, fittedHeight, true)
+            drawBitmap(fitted, offsetX.toFloat(), offsetY.toFloat(), null)
+            if (fitted !== source) fitted.recycle()
+        }
         val inputBuffer = ByteBuffer.allocateDirect(INPUT_SIZE * INPUT_SIZE * 3)
             .order(ByteOrder.nativeOrder())
         val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
@@ -52,12 +68,22 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
                 outputBuffer.get(raw, 0, minOf(raw.size, outputBuffer.remaining()))
                 val depth = Bitmap.createBitmap(OUTPUT_SIZE, OUTPUT_SIZE, Bitmap.Config.ALPHA_8)
                 depth.copyPixelsFromBuffer(ByteBuffer.wrap(raw))
+
+                // Remove the letterbox region from the relative-depth result before
+                // restoring the original photo's aspect ratio.
+                val outputScale = OUTPUT_SIZE.toFloat() / INPUT_SIZE
+                val cropLeft = (offsetX * outputScale).toInt().coerceIn(0, OUTPUT_SIZE - 1)
+                val cropTop = (offsetY * outputScale).toInt().coerceIn(0, OUTPUT_SIZE - 1)
+                val cropWidth = (fittedWidth * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropLeft)
+                val cropHeight = (fittedHeight * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropTop)
+                val contentDepth = Bitmap.createBitmap(depth, cropLeft, cropTop, cropWidth, cropHeight)
                 val rotated = Bitmap.createBitmap(
-                    depth, 0, 0, depth.width, depth.height,
+                    contentDepth, 0, 0, contentDepth.width, contentDepth.height,
                     Matrix().apply { postRotate(90f) }, false
                 )
                 val scaled = Bitmap.createScaledBitmap(rotated, source.width, source.height, true)
-                if (depth !== rotated) depth.recycle()
+                if (depth !== contentDepth) depth.recycle()
+                if (contentDepth !== rotated) contentDepth.recycle()
                 if (rotated !== scaled) rotated.recycle()
                 scaled
             } finally {
