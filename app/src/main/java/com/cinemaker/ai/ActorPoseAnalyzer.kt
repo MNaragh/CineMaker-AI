@@ -17,7 +17,21 @@ data class ActorPosePoint(
 data class ActorPoseSummary(
     val points: List<ActorPosePoint>,
     val visiblePointCount: Int
-)
+) {
+    // Core joints needed before attempting a full-body motion rig.
+    private val bodyJoints = listOf(11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28)
+    val fullBodyVisibleCount: Int
+        get() = bodyJoints.count { points.getOrNull(it)?.visibility?.let { score -> score >= 0.5f } == true }
+
+    val isFullBodyUsable: Boolean
+        get() {
+            val required = listOf(11, 12, 23, 24, 27, 28)
+            val anchorsVisible = required.all {
+                points.getOrNull(it)?.visibility?.let { score -> score >= 0.5f } == true
+            }
+            return anchorsVisible && fullBodyVisibleCount >= 9
+        }
+}
 
 /**
  * Offline single-image body pose extraction. This provides a measured joint map
