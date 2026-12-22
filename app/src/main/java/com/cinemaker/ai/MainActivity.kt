@@ -244,7 +244,7 @@ fun CineMakerHome() {
                         }
 
                         Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
-                        listOf("Indoor · Dolly In", "Indoor · Lateral Reveal", "Indoor · Soft Arc", "Indoor · Crane Rise", "Outdoor · Push Through", "Outdoor · Aerial Rise", "Outdoor · Tracking Shot", "Outdoor · Epic Pullback", "Dynamic · Vertical Chase", "Dynamic · Spiral Rise", "Dynamic · Rapid Orbit Chase", "Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out", "Cinematic Push-In", "Reverse Dolly", "Diagonal Reveal", "Handheld Drift", "Whip Pan").forEach { item ->
+                        listOf("Indoor · Dolly In", "Indoor · Lateral Reveal", "Indoor · Soft Arc", "Indoor · Crane Rise", "Outdoor · Push Through", "Outdoor · Aerial Rise", "Outdoor · Tracking Shot", "Outdoor · Epic Pullback", "Dynamic · Vertical Chase", "Dynamic · Spiral Rise", "Dynamic · Rapid Orbit Chase", "Dynamic · Corkscrew", "Dynamic · Jib Reveal", "Dynamic · Snap Zoom", "Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out", "Cinematic Push-In", "Cinematic · S-Curve", "Cinematic · Parallax Sweep", "Reverse Dolly", "Diagonal Reveal", "Handheld Drift", "Whip Pan").forEach { item ->
                             val selected = preset == item
                             Surface(onClick = { preset = item }, color = if (selected) Color(0xFF3B3021) else Panel,
                                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
