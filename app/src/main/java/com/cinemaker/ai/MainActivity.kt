@@ -201,7 +201,7 @@ fun CineMakerHome() {
                                 factory = { viewContext -> DepthMeshSurfaceView(viewContext, depthPhoto!!, depthMap!!) },
                                 modifier = Modifier.fillMaxWidth().height(300.dp)
                             )
-                            Text("این مدل برجسته‌سازی سه‌بعدی از یک عکس است؛ بخش‌های پنهان پشت سوژه بازسازی قطعی نمی‌شوند. خروجی MP4 فعلی هنوز از رندر دوبعدی استفاده می‌کند.",
+                            Text("این مدل برجسته‌سازی سه‌بعدی از یک عکس است؛ بخش‌های پنهان پشت سوژه بازسازی قطعی نمی‌شوند. در خروجی MP4 نیز پارالاکس مبتنی بر نقشه عمق اعمال می‌شود؛ بااین‌حال محیط کامل سه‌بعدی و بخش‌های پنهان بازسازی نمی‌شوند.",
                                 color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                         }
 
