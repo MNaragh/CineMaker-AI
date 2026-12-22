@@ -704,7 +704,233 @@ object StillImageVideoExporter {
         throw IllegalStateException("هیچ انکودر H.264 با ورودی YUV420 سازگار روی این گوشی پیدا نشد.")
     }
 
+
+    /**
+     * Surface-input AVC path for depth-enabled scenes. The existing Canvas compositor
+     * still creates the complete frame (grade, actor, transitions and signature); EGL
+     * then maps that frame onto the per-frame depth mesh before H.264 encoding.
+     * Returns false only when Surface/EGL setup fails before the muxer is opened.
+     */
+    private fun renderWithSurface(
+        context: Context,
+        bitmaps: List<Bitmap>,
+        depthMaps: List<Bitmap>,
+        descriptor: java.io.FileDescriptor,
+        durationSeconds: Int,
+        audioFile: File?,
+        preset: String,
+        motionIntensity: Float,
+        transitionStyle: String,
+        actorLayer: ActorAnimationLayer?,
+        subjectScale: Float,
+        subjectHorizontal: Float,
+        subjectBottom: Float,
+        actorMotionStyle: ActorMotionStyle,
+        onProgress: (Int) -> Unit
+    ): Boolean {
+        var session: SurfaceAvcEncoderSession? = null
+        var renderer: EglOffscreenRenderer? = null
+        try {
+            session = SurfaceAvcEncoderSession.create(WIDTH, HEIGHT, FPS, 4_000_000)
+            renderer = EglOffscreenRenderer(session.inputSurface, WIDTH, HEIGHT)
+        } catch (_: Throwable) {
+            try { renderer?.close() } catch (_: Exception) {}
+            try { session?.close() } catch (_: Exception) {}
+            return false
+        }
+
+        val activeSession = requireNotNull(session)
+        val activeRenderer = requireNotNull(renderer)
+        val codec = activeSession.codec
+        val muxer = MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val audioExtractor = if (audioFile != null) MediaExtractor() else null
+        var muxerStarted = false
+        var videoTrack = -1
+        var audioTrack = -1
+        var frameBitmap: Bitmap? = null
+        var outputEnded = false
+        var encodedSamples = 0
+        val info = MediaCodec.BufferInfo()
+
+        try {
+            if (audioExtractor != null) {
+                audioExtractor.setDataSource(audioFile!!.absolutePath)
+                for (i in 0 until audioExtractor.trackCount) {
+                    val format = audioExtractor.getTrackFormat(i)
+                    if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                        audioTrack = muxer.addTrack(format)
+                        audioExtractor.selectTrack(i)
+                        break
+                    }
+                }
+                check(audioTrack >= 0) { "AAC audio track is unavailable." }
+            }
+
+            fun drainEncoder(timeoutUs: Long): Boolean {
+                var reachedEos = false
+                var first = true
+                while (true) {
+                    val outputIndex = codec.dequeueOutputBuffer(info, if (first) timeoutUs else 0L)
+                    first = false
+                    when {
+                        outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> return reachedEos
+                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(videoTrack < 0) { "AVC output format changed more than once." }
+                            videoTrack = muxer.addTrack(codec.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                        }
+                        outputIndex >= 0 -> {
+                            val output = codec.getOutputBuffer(outputIndex)
+                            if (info.size > 0 && output != null &&
+                                (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
+                            ) {
+                                check(muxerStarted && videoTrack >= 0) { "AVC muxer track is not ready." }
+                                check(info.offset >= 0 && info.size >= 0 &&
+                                    info.offset.toLong() + info.size.toLong() <= output.capacity().toLong()
+                                ) { "AVC output buffer range is invalid." }
+                                output.position(info.offset)
+                                output.limit(info.offset + info.size)
+                                muxer.writeSampleData(videoTrack, output, info)
+                                encodedSamples++
+                            }
+                            val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                            codec.releaseOutputBuffer(outputIndex, false)
+                            if (eos) {
+                                reachedEos = true
+                                return true
+                            }
+                        }
+                    }
+                }
+            }
+
+            frameBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(frameBitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = CINEMATIC_COLOR_FILTER
+            }
+            val meshVertices = FloatArray(33 * 33 * 2)
+            val actorMeshVertices = FloatArray(33 * 33 * 2)
+            val depthFields = depthMaps.map { buildDepthGrid(it) }
+            val depthStrengths = depthFields.map { field ->
+                val span = (field.maxOrNull() ?: 0.5f) - (field.minOrNull() ?: 0.5f)
+                (0.10f + span.coerceIn(0f, 1f) * 0.14f).coerceIn(0.10f, 0.24f)
+            }
+            val total = FPS * durationSeconds
+            var frame = 0
+            var firstRenderError: RuntimeException? = null
+            var emergencyRendererLatched = false
+
+            while (frame < total) {
+                try {
+                    if (emergencyRendererLatched) {
+                        drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
+                    } else {
+                        try {
+                            drawFrame(
+                                canvas, paint, bitmaps, depthFields, depthStrengths, frame, total,
+                                preset, motionIntensity, transitionStyle, meshVertices, actorLayer,
+                                subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle,
+                                actorMeshVertices
+                            )
+                        } catch (renderError: RuntimeException) {
+                            if (firstRenderError == null) firstRenderError = renderError
+                            emergencyRendererLatched = true
+                            drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
+                        }
+                    }
+
+                    if (frame == total / 10 || frame == total / 2 || frame == (total * 9) / 10) {
+                        requireVisibleImage(frameBitmap, "Surface pipeline frame")
+                    }
+
+                    val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
+                    val scenePosition = raw * bitmaps.size
+                    val sceneIndex = scenePosition.toInt().coerceIn(0, bitmaps.lastIndex)
+                    val sceneProgress = (scenePosition - sceneIndex).coerceIn(0f, 1f)
+                    val depthBitmap = depthMaps.getOrNull(sceneIndex)
+                        ?: error("Depth map is missing for the active scene.")
+                    val plan = DepthMeshFramePlan.create(
+                        depthBitmap = depthBitmap,
+                        columns = 33,
+                        rows = 33,
+                        cameraPath = CameraTrajectory.pathForPreset(preset),
+                        progress = sceneProgress,
+                        depthScale = 0.65f,
+                        sourceAspectRatio = WIDTH.toFloat() / HEIGHT.toFloat(),
+                        worldHeight = 3.2f
+                    )
+                    activeRenderer.renderDepthFrame(
+                        frameBitmap,
+                        plan.mesh,
+                        plan.cameraPose,
+                        frame.toLong() * 1_000_000_000L / FPS,
+                        textureRevision = frame.toLong()
+                    )
+                    drainEncoder(0L)
+                    frame++
+                    if (frame % 6 == 0 || frame == total) onProgress(frame * 100 / total)
+                } catch (failure: Throwable) {
+                    throw IllegalStateException(
+                        "Depth-mesh Surface render failed at frame " + frame + " of " + total +
+                            ": " + (failure.message ?: failure.javaClass.simpleName),
+                        failure
+                    )
+                }
+            }
+
+            firstRenderError?.let {
+                CineMakerErrorReporter.record(context, "Surface render frame recovery", it, "FRAME_RENDER_FALLBACK")
+            }
+
+            activeRenderer.close()
+            activeSession.signalEndOfInputStream()
+            val deadline = System.nanoTime() + 30_000_000_000L
+            while (!outputEnded && System.nanoTime() < deadline) {
+                outputEnded = drainEncoder(10_000L)
+            }
+            check(outputEnded) { "AVC Surface encoder did not reach end-of-stream." }
+            check(muxerStarted && videoTrack >= 0) { "AVC Surface encoder produced no video track." }
+            check(encodedSamples >= (total * 0.90f).toInt()) {
+                "AVC Surface encoder produced too few video samples."
+            }
+
+            if (audioExtractor != null && audioTrack >= 0) {
+                val maxInput = 1_048_576
+                val buffer = java.nio.ByteBuffer.allocateDirect(maxInput)
+                val audioInfo = MediaCodec.BufferInfo()
+                val maxDurationUs = durationSeconds * 1_000_000L
+                while (true) {
+                    buffer.clear()
+                    val size = audioExtractor.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    val pts = audioExtractor.sampleTime
+                    if (pts < 0 || pts >= maxDurationUs) break
+                    audioInfo.set(0, size, pts, audioExtractor.sampleFlags)
+                    buffer.position(0)
+                    buffer.limit(size)
+                    muxer.writeSampleData(audioTrack, buffer, audioInfo)
+                    if (!audioExtractor.advance()) break
+                }
+            }
+            return true
+        } finally {
+            try { frameBitmap?.recycle() } catch (_: Exception) {}
+            try { audioExtractor?.release() } catch (_: Exception) {}
+            try { renderer?.close() } catch (_: Exception) {}
+            try { session?.close() } catch (_: Exception) {}
+            try { if (muxerStarted) muxer.stop() } catch (_: Exception) {}
+            try { muxer.release() } catch (_: Exception) {}
+        }
+    }
+
     private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMotionStyle: ActorMotionStyle, onProgress: (Int) -> Unit) {
+        if (depthMaps.size == bitmaps.size && depthMaps.isNotEmpty() &&
+            renderWithSurface(context, bitmaps, depthMaps, descriptor, durationSeconds, audioFile, preset,
+                motionIntensity, transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom,
+                actorMotionStyle, onProgress)
+        ) return
         val selectedEncoder = createConfiguredVideoEncoder()
         val encoder = selectedEncoder.codec
         val encoderColorFormat = selectedEncoder.colorFormat
