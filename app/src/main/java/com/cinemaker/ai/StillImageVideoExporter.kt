@@ -144,32 +144,10 @@ object StillImageVideoExporter {
                 }
                 require(bitmaps.isNotEmpty()) { "برای ساخت ویدئو هیچ تصویر قابل استفاده‌ای وجود ندارد." }
 
-                // Separate a prominent person from the background when present.
-                // This is fully offline and gracefully falls back to the untouched image.
-                try {
-                    SubjectSegmentationEnhancer(context).use { enhancer ->
-                        bitmaps.forEachIndexed { index, original ->
-                            try {
-                                val enhanced = enhancer.enhance(original)
-                                if (enhanced !== original) {
-                                    bitmaps[index] = enhanced
-                                    if (!original.isRecycled) original.recycle()
-                                }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                CineMakerErrorReporter.record(context, "بهبود سوژه (ادامه با تصویر اصلی)", error, "SEGMENTATION_FALLBACK")
-                                // Keep the original frame; segmentation is an enhancement, not a hard dependency.
-                            }
-                            onProgress(15 + ((index + 1) * 10 / bitmaps.size))
-                        }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    CineMakerErrorReporter.record(context, "راه‌اندازی جداسازی سوژه (ادامه بدون بهبود)", error, "SEGMENTATION_FALLBACK")
-                    onProgress(25)
-                }
+                // Preserve the user's selected photographs exactly in the default slideshow path.
+                // Automatic person segmentation is intentionally not applied here: model masks can
+                // soften or partially erase image content and are not required for camera movement.
+                onProgress(25)
             }
 
             // Depth estimation is an enhancement, not a hard dependency for MP4 export.
@@ -779,6 +757,7 @@ object StillImageVideoExporter {
                 val total = FPS * durationSeconds
                 var frame = 0
                 var videoSamples = 0
+                var firstFrameRenderError: RuntimeException? = null
                 var inputEnded = false
                 var outputEnded = false
                 while (!outputEnded) {
@@ -789,10 +768,11 @@ object StillImageVideoExporter {
                             input.clear()
                             try {
                                 drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
-                            } catch (_: RuntimeException) {
-                                // If an optional mesh/camera effect fails for one frame,
-                                // keep the export alive with a clean source-image frame.
-                                drawEmergencyFrame(canvas, bitmaps, frame, total)
+                            } catch (renderError: RuntimeException) {
+                                // Recover without abruptly switching shots: emergency rendering
+                                // uses the same scene timing and transition as the normal renderer.
+                                if (firstFrameRenderError == null) firstFrameRenderError = renderError
+                                drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
                             }
                             // Fade-to-black intentionally makes the first/last frames black.
                             // Validate representative visible portions, not transition endpoints.
@@ -802,7 +782,7 @@ object StillImageVideoExporter {
                                 } catch (renderError: IllegalStateException) {
                                     // Recover from a failed mesh/camera draw before sending a black
                                     // frame to the encoder. The decoded source was validated earlier.
-                                    drawEmergencyFrame(canvas, bitmaps, frame, total)
+                                    drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
                                     requireVisibleImage(frameBitmap, "فریم بازیابی‌شده")
                                 }
                             }
@@ -852,6 +832,14 @@ object StillImageVideoExporter {
                             encoder.releaseOutputBuffer(outputIndex, false)
                         }
                     }
+                }
+                firstFrameRenderError?.let { renderError ->
+                    CineMakerErrorReporter.record(
+                        context,
+                        "رندر فریم (ادامه با مسیر بازیابی ایمن)",
+                        renderError,
+                        "FRAME_RENDER_FALLBACK"
+                    )
                 }
                 check(started && videoTrack >= 0) { "انکودر هیچ ترک ویدئویی تولید نکرد." }
                 check(videoSamples >= (total * 0.90f).toInt()) {
@@ -1245,28 +1233,55 @@ object StillImageVideoExporter {
      * Last-resort visible-frame recovery. It deliberately bypasses depth mesh, camera
      * transforms, vignette and color grading so a rendering defect cannot encode black.
      */
-    private fun drawEmergencyFrame(canvas: Canvas, sources: List<Bitmap>, frame: Int, total: Int) {
+    private fun drawEmergencyFrame(
+        canvas: Canvas,
+        sources: List<Bitmap>,
+        frame: Int,
+        total: Int,
+        transitionStyle: String
+    ) {
         require(sources.isNotEmpty()) { "هیچ تصویر مبنایی برای بازیابی فریم وجود ندارد." }
         val progress = frame.toFloat() / (total - 1).coerceAtLeast(1)
-        val index = (progress * sources.size).toInt().coerceIn(0, sources.lastIndex)
-        val source = sources[index]
-        check(!source.isRecycled && source.width > 1 && source.height > 1) {
-            "تصویر مبنا برای بازیابی فریم معتبر نیست."
-        }
+        val scenePosition = progress * sources.size
+        val sceneIndex = scenePosition.toInt().coerceIn(0, sources.lastIndex)
+        val local = (scenePosition - sceneIndex).coerceIn(0f, 1f)
+        val transition = if (sceneIndex < sources.lastIndex && transitionStyle == "Crossfade") {
+            smooth(((local - 0.78f) / 0.22f).coerceIn(0f, 1f))
+        } else 0f
+
         canvas.drawColor(android.graphics.Color.BLACK)
-        val scale = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
-        val drawWidth = source.width * scale
-        val drawHeight = source.height * scale
-        val destination = android.graphics.RectF(
-            (WIDTH - drawWidth) / 2f,
-            (HEIGHT - drawHeight) / 2f,
-            (WIDTH + drawWidth) / 2f,
-            (HEIGHT + drawHeight) / 2f
-        )
-        canvas.drawBitmap(
-            source, null, destination,
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        )
+
+        fun drawSource(index: Int, alpha: Int) {
+            val source = sources[index]
+            check(!source.isRecycled && source.width > 1 && source.height > 1) {
+                "تصویر مبنا برای بازیابی فریم معتبر نیست."
+            }
+            val scale = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
+            val drawWidth = source.width * scale
+            val drawHeight = source.height * scale
+            val destination = android.graphics.RectF(
+                (WIDTH - drawWidth) / 2f,
+                (HEIGHT - drawHeight) / 2f,
+                (WIDTH + drawWidth) / 2f,
+                (HEIGHT + drawHeight) / 2f
+            )
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                this.alpha = alpha.coerceIn(0, 255)
+            }
+            canvas.drawBitmap(source, null, destination, paint)
+        }
+
+        val baseAlpha = if (transitionStyle == "Fade to Black") {
+            when {
+                local < 0.22f -> (smooth((local / 0.22f).coerceIn(0f, 1f)) * 255f).toInt()
+                local > 0.78f -> ((1f - smooth(((local - 0.78f) / 0.22f).coerceIn(0f, 1f))) * 255f).toInt()
+                else -> 255
+            }
+        } else 255
+        drawSource(sceneIndex, baseAlpha)
+        if (transition > 0f && sceneIndex < sources.lastIndex) {
+            drawSource(sceneIndex + 1, (transition * 255f).toInt())
+        }
     }
 
     private fun toYuv420(
