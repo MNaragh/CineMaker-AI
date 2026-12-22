@@ -37,13 +37,22 @@ data class ActorAnimationLayer(
             if (right <= left || bottom <= top) return null
 
             val cropRect = Rect(left, top, right + 1, bottom + 1)
-            val cropped = Bitmap.createBitmap(transparentCutout, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
+            val cropView = Bitmap.createBitmap(transparentCutout, cropRect.left, cropRect.top, cropRect.width(), cropRect.height())
+            // Android may return the original bitmap for a full-bounds crop.
+            // Keep an independently owned copy because the caller recycles its input.
+            val cropped = if (cropView === transparentCutout) {
+                cropView.copy(Bitmap.Config.ARGB_8888, true)
+                    ?: throw IllegalStateException("کپی مستقل لایه سوژه ساخته نشد.")
+            } else cropView
             val transformedPoints = sourceRig.joints.map { joint ->
+                val x = (joint.x * transparentCutout.width - cropRect.left) / cropRect.width().toFloat()
+                val y = (joint.y * transparentCutout.height - cropRect.top) / cropRect.height().toFloat()
+                val insideCrop = x in 0f..1f && y in 0f..1f
                 ActorPosePoint(
-                    x = (joint.x * transparentCutout.width - cropRect.left) / cropRect.width().toFloat(),
-                    y = (joint.y * transparentCutout.height - cropRect.top) / cropRect.height().toFloat(),
+                    x = x,
+                    y = y,
                     z = joint.depth,
-                    visibility = joint.confidence
+                    visibility = if (insideCrop) joint.confidence else 0f
                 )
             }
             val cropRig = ActorRigModel.from(
