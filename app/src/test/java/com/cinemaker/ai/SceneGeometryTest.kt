@@ -61,7 +61,7 @@ class SceneGeometryTest {
     fun publicCinematicPresetsResolveToStableWorldCameraPaths() {
         assertEquals(CameraPath.ORBIT_360, CameraTrajectory.pathForPreset("Orbit 360°"))
         assertEquals(CameraPath.DRONE_FLY_IN, CameraTrajectory.pathForPreset("Drone Fly-In"))
-        assertEquals(CameraPath.DOLLY_IN, CameraTrajectory.pathForPreset("Earth Zoom-Out"))
+        assertEquals(CameraPath.DOLLY_OUT, CameraTrajectory.pathForPreset("Earth Zoom-Out"))
         assertEquals(CameraPath.EPIC_ARC, CameraTrajectory.pathForPreset("Epic Shot"))
     }
 
@@ -81,6 +81,16 @@ class SceneGeometryTest {
         val end = CameraTrajectory.sample(CameraPath.DOLLY_IN, 1f)
         assertTrue(end.eyeZ < start.eyeZ)
         assertEquals(start.targetZ, end.targetZ, 0f)
+    }
+
+    @Test
+    fun dollyOutMovesCameraAwayWithoutChangingTarget() {
+        val start = CameraTrajectory.sample(CameraPath.DOLLY_OUT, 0f)
+        val end = CameraTrajectory.sample(CameraPath.DOLLY_OUT, 1f)
+        assertTrue(end.eyeZ > start.eyeZ)
+        assertEquals(start.targetZ, end.targetZ, 0f)
+        assertEquals(CameraPath.DOLLY_OUT, CameraTrajectory.pathForPreset("Earth Zoom-Out"))
+        assertEquals(CameraPath.DOLLY_OUT, CameraTrajectory.pathForPreset("Outdoor · Epic Pullback"))
     }
 
     @Test
