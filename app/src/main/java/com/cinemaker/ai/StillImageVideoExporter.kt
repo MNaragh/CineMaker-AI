@@ -30,6 +30,15 @@ object StillImageVideoExporter {
     private const val FPS = 30
     private const val VIDEO_MIME = "video/avc"
 
+    // Reused for every encoded frame to avoid per-frame settings allocations.
+    private val ACTOR_MESH_SETTINGS = ActorMeshDeformer.Settings(
+        columns = 32,
+        rows = 32,
+        influenceRadius = 0.13f,
+        maxDisplacement = 0.055f,
+        confidenceFloor = 0.65f
+    )
+
     // A restrained filmic grade: slightly richer contrast, softened saturation,
     // and a subtle warm highlight bias without crushing the original image.
     private val CINEMATIC_COLOR_FILTER = android.graphics.ColorMatrixColorFilter(
@@ -975,15 +984,8 @@ object StillImageVideoExporter {
             ).takeIf { it.isUsable }?.joints ?: actor.rig.joints
         } else actor.rig.joints
 
-        val settings = ActorMeshDeformer.Settings(
-            columns = 32,
-            rows = 32,
-            influenceRadius = 0.13f,
-            maxDisplacement = 0.055f,
-            confidenceFloor = 0.65f
-        )
         val vertices = ActorMeshDeformer.buildVertices(
-            subject.width, subject.height, actor.rig.joints, targetJoints, settings, meshVertices
+            subject.width, subject.height, actor.rig.joints, targetJoints, ACTOR_MESH_SETTINGS, meshVertices
         )
         for (index in vertices.indices step 2) {
             vertices[index] = cameraLeft + (actorLeft + vertices[index] * fit) * transform
