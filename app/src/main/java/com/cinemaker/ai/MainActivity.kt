@@ -221,7 +221,7 @@ fun CineMakerHome() {
                                     PoseSkeletonPreview(points = posePoints, aspectRatio = poseAspectRatio)
                                     actorRig?.let { rig ->
                                         Text(
-                                            if (rig.isReadyForArticulation) "ریگ هندسی اولیه آماده است؛ ${rig.bones.count { it.usable }} قطعهٔ مفصلی قابل‌اعتماد شناسایی شد." else "ریگ هندسی هنوز برای حرکت ایمن آماده نیست؛ نقاط مفصلی بیشتری باید با اطمینان تشخیص داده شوند.",
+                                            if (rig.isReadyForArticulation) "ریگ هندسی اولیه آماده است؛ ${rig.bones.count { it.usable }} قطعهٔ مفصلی قابل‌اعتماد شناسایی شد. حرکت محدود دوبعدی در خروجی MP4 اعمال می‌شود." else "ریگ هندسی هنوز برای حرکت ایمن آماده نیست؛ در خروجی، سوژه ثابت می‌ماند تا حرکت ساختگی و نامطمئن ایجاد نشود.",
                                             color = if (rig.isReadyForArticulation) Gold else Color(0xFF526277),
                                             style = MaterialTheme.typography.bodySmall
                                         )
@@ -241,7 +241,7 @@ fun CineMakerHome() {
                                         motionConstraints?.takeIf { it.isSafeToPlan }?.let { limits ->
                                             Text("انتخاب حرکت بدن برای خروجی MP4", color = Gold, style = MaterialTheme.typography.titleSmall)
                                             Text(
-                                                "این انتخاب در حالت «قرار دادن سوژه در محیط» روی لایهٔ سوژه اعمال می‌شود؛ پیش‌نمایش زیر فقط مسیر اسکلت را نشان می‌دهد.",
+                                                "این انتخاب در حالت «قرار دادن سوژه در محیط» روی لایهٔ سوژه و هنگام ساخت MP4 اعمال می‌شود؛ پیش‌نمایش زیر مسیر مفصلی را نشان می‌دهد، نه کیفیت نهایی پیکسل‌ها.",
                                                 color = Color(0xFF526277),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
@@ -299,7 +299,7 @@ fun CineMakerHome() {
                                     )
                                 }
                                 if (useSubjectAsActor) {
-                                    Text("سوژه با جداسازی آفلاین روی محیط‌ها ترکیب می‌شود. جای‌گذاری و حرکت دوربین شبیه‌سازی می‌شود؛ حرکت مستقل بدن و چهره هنوز وجود ندارد.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                    Text("سوژه با جداسازی آفلاین روی محیط‌ها ترکیب می‌شود. اگر اسکلت بدن با اطمینان کافی تشخیص داده شود، حرکت محدود دوبعدی اندام‌ها در MP4 اعمال می‌شود؛ در غیر این صورت سوژه ثابت می‌ماند. این قابلیت انیمیشن سه‌بعدی یا بازسازی اندام‌های پنهان نیست.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                     Text("اندازه سوژه", style = MaterialTheme.typography.titleSmall)
                                     Slider(value = subjectScale, onValueChange = { subjectScale = it }, valueRange = 0.65f..1.25f)
                                     Text("جایگاه افقی سوژه", style = MaterialTheme.typography.titleSmall)
