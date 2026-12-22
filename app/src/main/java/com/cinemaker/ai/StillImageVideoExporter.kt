@@ -724,7 +724,13 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
+                            try {
+                                drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
+                            } catch (_: RuntimeException) {
+                                // If an optional mesh/camera effect fails for one frame,
+                                // keep the export alive with a clean source-image frame.
+                                drawEmergencyFrame(canvas, bitmaps, frame, total)
+                            }
                             // Fade-to-black intentionally makes the first/last frames black.
                             // Validate representative visible portions, not transition endpoints.
                             if (frame == total / 10 || frame == total / 2 || frame == (total * 9) / 10) {
