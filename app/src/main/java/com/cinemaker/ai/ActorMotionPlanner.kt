@@ -18,10 +18,9 @@ data class ActorMotionPose(
 
 /**
  * Produces confidence-bounded 2D joint targets from a detected reference pose.
- *
- * The result is a motion plan / skeleton preview only. A pixel-warping or
- * generative frame renderer must consume these targets before the source
- * photograph itself can be called animated.
+ * The offline MP4 renderer consumes these targets through ActorMeshDeformer
+ * and applies a conservative image-space warp to the segmented actor layer.
+ * This remains 2D deformation, not volumetric or generative 3D animation.
  */
 object ActorMotionPlanner {
     private data class Rotation(val pivot: Int, val child: Int, val angle: Float)
@@ -101,7 +100,7 @@ object ActorMotionPlanner {
             progress = t,
             style = style,
             isUsable = true,
-            warning = "این خروجی مسیر مفصلی دوبعدی است؛ برای متحرک شدن خود عکس باید به موتور تغییر شکل فریم متصل شود."
+            warning = "مسیر مفصلی دوبعدی برای تغییرشکل محدود لایهٔ سوژه به موتور خروجی MP4 تحویل می‌شود؛ این روش بازسازی سه‌بعدی یا اندام‌های پنهان نیست."
         )
     }
 
