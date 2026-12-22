@@ -1,0 +1,60 @@
+package com.cinemaker.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SceneGeometryTest {
+    @Test
+    fun flatDepthBuildsRegularGridWithTwoTrianglesPerCell() {
+        val mesh = DepthSceneMeshBuilder.build(FloatArray(12) { 0.5f }, 4, 3)
+        assertEquals(12, mesh.vertexCount)
+        assertEquals(12, mesh.triangleCount)
+        assertEquals(-1f, mesh.positions[0], 0.0001f)
+        assertEquals(1f, mesh.positions[1], 0.0001f)
+    }
+
+    @Test
+    fun strongDepthEdgeDoesNotCreateStretchingTriangles() {
+        val depth = floatArrayOf(
+            0.1f, 0.1f, 0.9f,
+            0.1f, 0.1f, 0.9f,
+            0.1f, 0.1f, 0.9f
+        )
+        val mesh = DepthSceneMeshBuilder.build(depth, 3, 3, discontinuityThreshold = 0.2f)
+        assertEquals(4, mesh.triangleCount)
+        assertTrue(mesh.indices.all { it in 0..8 })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsDepthMapWithWrongSampleCount() {
+        DepthSceneMeshBuilder.build(FloatArray(5), 3, 3)
+    }
+
+    @Test
+    fun orbitCameraMovesAroundWorldOriginAndClosesLoop() {
+        val start = CameraTrajectory.sample(CameraPath.ORBIT_360, 0f)
+        val middle = CameraTrajectory.sample(CameraPath.ORBIT_360, 0.25f)
+        val end = CameraTrajectory.sample(CameraPath.ORBIT_360, 1f)
+        assertNotEquals(start.eyeX, middle.eyeX)
+        assertEquals(start.eyeX, end.eyeX, 0.0001f)
+        assertEquals(start.eyeZ, end.eyeZ, 0.0001f)
+    }
+
+    @Test
+    fun dollyMovesCameraForwardWithoutChangingTarget() {
+        val start = CameraTrajectory.sample(CameraPath.DOLLY_IN, 0f)
+        val end = CameraTrajectory.sample(CameraPath.DOLLY_IN, 1f)
+        assertTrue(end.eyeZ < start.eyeZ)
+        assertEquals(start.targetZ, end.targetZ, 0f)
+    }
+
+    @Test
+    fun droneFlyInLowersAndAdvancesCamera() {
+        val start = CameraTrajectory.sample(CameraPath.DRONE_FLY_IN, 0f)
+        val end = CameraTrajectory.sample(CameraPath.DRONE_FLY_IN, 1f)
+        assertTrue(end.eyeY < start.eyeY)
+        assertTrue(end.eyeZ < start.eyeZ)
+    }
+}
