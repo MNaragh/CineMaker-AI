@@ -64,7 +64,7 @@ object StillImageVideoExporter {
         color = android.graphics.Color.argb(105, 0, 0, 0)
     }
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, transitionStyle: String = "Crossfade", onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
@@ -520,7 +520,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, onProgress: (Int) -> Unit) {
+    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, onProgress: (Int) -> Unit) {
         val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -581,7 +581,7 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, meshVertices)
+                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices)
                             input.put(toNv12(frameBitmap, framePixels, yuvBuffer))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
@@ -736,7 +736,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float, meshVertices: FloatArray) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float, transitionStyle: String, meshVertices: FloatArray) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val scenePosition = raw * sources.size
@@ -744,7 +744,8 @@ object StillImageVideoExporter {
         val local = (scenePosition - sceneIndex).coerceIn(0f, 1f)
         val move = cameraMove(preset)
         val p = if (move.rapid) local * local * local * (local * (local * 6f - 15f) + 10f) else smooth(local)
-        val transition = if (sceneIndex < sources.lastIndex) ((local - 0.78f) / 0.22f).coerceIn(0f, 1f) else 0f
+        val transition = if (sceneIndex < sources.lastIndex && transitionStyle != "Cut")
+            ((local - 0.78f) / 0.22f).coerceIn(0f, 1f) else 0f
 
         fun drawLayer(sourceIndex: Int, layerLocal: Float, alpha: Int) {
             val source = sources[sourceIndex]
@@ -806,9 +807,12 @@ object StillImageVideoExporter {
             canvas.restore()
         }
 
-        drawLayer(sceneIndex, local, 255)
-        if (transition > 0f && sceneIndex < sources.lastIndex) {
-            val easedTransition = smooth(transition)
+        val easedTransition = smooth(transition)
+        val outgoingAlpha = if (transitionStyle == "Fade to Black") {
+            (255f * (1f - easedTransition)).toInt().coerceIn(0, 255)
+        } else 255
+        drawLayer(sceneIndex, local, outgoingAlpha)
+        if (transition > 0f && sceneIndex < sources.lastIndex && transitionStyle == "Crossfade") {
             drawLayer(sceneIndex + 1, transition, (easedTransition * 255f).toInt().coerceIn(0, 255))
         }
 
