@@ -14,6 +14,10 @@ internal enum class CineMakerErrorCode(val code: String, val title: String) {
  POSE_ANALYSIS("CMA-1302","تحلیل مفاصل و اسکلت"),
  ACTOR_RIG_BUILD("CMA-1303","ساخت ریگ سوژه"),
  ACTOR_MOTION_PLAN("CMA-1304","برنامه‌ریزی حرکت سوژه"),
+ ACTOR_MOTION_IDLE("CMA-1310","حرکت بدن: حالت ایستا"),
+ ACTOR_MOTION_WALK("CMA-1311","حرکت بدن: راه‌رفتن"),
+ ACTOR_MOTION_TURN("CMA-1312","حرکت بدن: چرخش"),
+ ACTOR_MOTION_WAVE("CMA-1313","حرکت بدن: دست تکان دادن"),
  DEPTH_ESTIMATION("CMA-2001","تخمین عمق"),
  DEPTH_MESH_BUILD("CMA-2002","ساخت مش عمقی"),
  VOLUMETRIC_MESH_VALIDATION("CMA-2003","اعتبارسنجی مش حجمی"),
@@ -37,6 +41,10 @@ internal enum class CineMakerErrorCode(val code: String, val title: String) {
 
  companion object {
   fun resolve(stage: String, category: String): CineMakerErrorCode = when {
+   category.contains("ACTOR_MOTION_IDLE",true) -> ACTOR_MOTION_IDLE
+   category.contains("ACTOR_MOTION_WALK",true) -> ACTOR_MOTION_WALK
+   category.contains("ACTOR_MOTION_TURN",true) -> ACTOR_MOTION_TURN
+   category.contains("ACTOR_MOTION_WAVE",true) -> ACTOR_MOTION_WAVE
    category.contains("CAMERA_ORBIT_360",true) -> CAMERA_ORBIT_360
    category.contains("CAMERA_DOLLY_IN",true) -> CAMERA_DOLLY_IN
    category.contains("CAMERA_DOLLY_OUT",true) -> CAMERA_DOLLY_OUT
@@ -75,5 +83,18 @@ internal enum class CineMakerErrorCode(val code: String, val title: String) {
    stage.contains("گالری") -> GALLERY_PUBLISH
    else -> UNKNOWN
   }
+  fun forActorMotion(style: ActorMotionStyle): CineMakerErrorCode = when (style) {
+   ActorMotionStyle.IDLE -> ACTOR_MOTION_IDLE
+   ActorMotionStyle.WALK -> ACTOR_MOTION_WALK
+   ActorMotionStyle.TURN -> ACTOR_MOTION_TURN
+   ActorMotionStyle.WAVE -> ACTOR_MOTION_WAVE
+  }
  }
 }
+
+/** Carries a classified action failure through cleanup layers without losing its code. */
+internal class CineMakerActionException(
+ val diagnosticCode: CineMakerErrorCode,
+ message: String,
+ cause: Throwable
+) : IllegalStateException(message, cause)

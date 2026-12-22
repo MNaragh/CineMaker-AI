@@ -1345,9 +1345,18 @@ object StillImageVideoExporter {
         }
 
         val targetJoints = if (actor.constraints.isSafeToPlan) {
-            ActorMotionPlanner.poseAt(
-                actor.rig, actor.constraints, actorMotionStyle, progress
-            ).takeIf { it.isUsable }?.joints ?: actor.rig.joints
+            try {
+                ActorMotionPlanner.poseAt(
+                    actor.rig, actor.constraints, actorMotionStyle, progress
+                ).takeIf { it.isUsable }?.joints ?: actor.rig.joints
+            } catch (failure: Throwable) {
+                throw CineMakerActionException(
+                    CineMakerErrorCode.forActorMotion(actorMotionStyle),
+                    "Actor motion " + actorMotionStyle.name + " failed: " +
+                        (failure.message ?: failure.javaClass.simpleName),
+                    failure
+                )
+            }
         } else actor.rig.joints
 
         val vertices = ActorMeshDeformer.buildVertices(

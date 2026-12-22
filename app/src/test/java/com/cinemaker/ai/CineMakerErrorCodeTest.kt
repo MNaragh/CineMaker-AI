@@ -14,6 +14,12 @@ class CineMakerErrorCodeTest {
   assertEquals("CMA-1113", CineMakerErrorCode.resolve("حرکت دوربین", "CAMERA_DRONE_FLY_IN_FAILED").code)
   assertEquals("CMA-1114", CineMakerErrorCode.resolve("حرکت دوربین", "CAMERA_EPIC_ARC_FAILED").code)
  }
+ @Test fun everyActorMotionHasItsOwnDiagnosticCode() {
+  assertEquals("CMA-1310", CineMakerErrorCode.forActorMotion(ActorMotionStyle.IDLE).code)
+  assertEquals("CMA-1311", CineMakerErrorCode.forActorMotion(ActorMotionStyle.WALK).code)
+  assertEquals("CMA-1312", CineMakerErrorCode.forActorMotion(ActorMotionStyle.TURN).code)
+  assertEquals("CMA-1313", CineMakerErrorCode.forActorMotion(ActorMotionStyle.WAVE).code)
+ }
  @Test fun depthMeshFailureIsNotMisclassifiedAsDepthInference() {
   assertEquals("CMA-2002", CineMakerErrorCode.resolve("ساخت مش عمقی فریم", "DEPTH_MESH_BUILD_FAILED").code)
  }

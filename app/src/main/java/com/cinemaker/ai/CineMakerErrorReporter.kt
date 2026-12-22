@@ -52,7 +52,8 @@ object CineMakerErrorReporter {
             timestamp = timestamp,
             stage = stage,
             category = category,
-            errorCode = CineMakerErrorCode.resolve(stage, category).code,
+            errorCode = (error as? CineMakerActionException)?.diagnosticCode?.code
+                ?: CineMakerErrorCode.resolve(stage, category).code,
             userMessage = error.message?.takeIf { it.isNotBlank() } ?: "علت دقیق خطا از پیام سیستم مشخص نشد.",
             technicalDetails = writer.toString()
         )
