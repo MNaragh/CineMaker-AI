@@ -783,7 +783,22 @@ object StillImageVideoExporter {
                                     // Recover from a failed mesh/camera draw before sending a black
                                     // frame to the encoder. The decoded source was validated earlier.
                                     drawEmergencyFrame(canvas, bitmaps, frame, total, transitionStyle)
-                                    requireVisibleImage(frameBitmap, "فریم بازیابی‌شده")
+                                    try {
+                                        requireVisibleImage(frameBitmap, "فریم بازیابی‌شده")
+                                    } catch (recoveryError: IllegalStateException) {
+                                        val sourceSummary = bitmaps.mapIndexed { sourceIndex, bitmap ->
+                                            "$sourceIndex:${bitmap.width}x${bitmap.height},recycled=${bitmap.isRecycled}"
+                                        }.joinToString("; ")
+                                        val originalCause = firstFrameRenderError ?: renderError
+                                        throw IllegalStateException(
+                                            "فریم خروجی پس از رندر عادی و مسیر بازیابی همچنان سیاه است. " +
+                                                "شماره فریم: $frame از $total؛ زمان: ${frame * 1000 / FPS}ms؛ " +
+                                                "پریست: $preset؛ انتقال: $transitionStyle؛ شدت حرکت: $motionIntensity؛ " +
+                                                "تعداد تصاویر مبنا: ${bitmaps.size}؛ ابعاد تصاویر: [$sourceSummary]. " +
+                                                "خطای مسیر بازیابی: ${recoveryError.message ?: recoveryError.javaClass.simpleName}",
+                                            originalCause
+                                        )
+                                    }
                                 }
                             }
                             val frameBytes = toYuv420(
