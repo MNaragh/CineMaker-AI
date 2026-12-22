@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 fun CineMakerHome() {
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     var environmentUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var useSubjectAsActor by remember { mutableStateOf(false) }
     var environmentVideoUri by remember { mutableStateOf<Uri?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var preset by remember { mutableStateOf("Epic Shot") }
@@ -134,9 +135,24 @@ fun CineMakerHome() {
                                 OutlinedButton(onClick = { environmentPicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (environmentUris.isEmpty()) "＋ افزودن چند عکس از محیط (حداکثر ۵ عکس)" else "✓ ${environmentUris.size} عکس محیط انتخاب شد")
                                 }
-                                if (environmentUris.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("قرار دادن سوژهٔ عکس اصلی در محیط", color = Gold, style = MaterialTheme.typography.titleSmall)
+                                        Text("عکس اول = شخص؛ عکس‌ها و ویدئوی محیط = پس‌زمینه‌های جداگانه", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Switch(
+                                        checked = useSubjectAsActor,
+                                        onCheckedChange = { useSubjectAsActor = it },
+                                        enabled = imageUri != null && (environmentUris.isNotEmpty() || environmentVideoUri != null)
+                                    )
+                                }
+                                if (useSubjectAsActor) {
+                                    Text("سوژه با جداسازی آفلاین روی محیط‌ها ترکیب می‌شود. جای‌گذاری و حرکت دوربین شبیه‌سازی می‌شود؛ حرکت مستقل بدن و چهره هنوز وجود ندارد.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                } else if (environmentUris.isNotEmpty()) {
                                     Text("عکس‌ها به‌ترتیب انتخاب، به‌صورت سکانس‌های متحرک با گذار نرم وارد MP4 می‌شوند.", color = Gold, style = MaterialTheme.typography.bodySmall)
-                                    TextButton(onClick = { environmentUris = emptyList() }) { Text("حذف عکس‌های محیط") }
+                                }
+                                if (environmentUris.isNotEmpty()) {
+                                    TextButton(onClick = { environmentUris = emptyList(); useSubjectAsActor = false }) { Text("حذف عکس‌های محیط") }
                                 }
                                 OutlinedButton(onClick = { environmentVideoPicker.launch("video/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (environmentVideoUri == null) "＋ افزودن ویدئوی کوتاه از محیط (اختیاری)" else "✓ ویدئوی محیط انتخاب شد")
@@ -270,7 +286,8 @@ fun CineMakerHome() {
                                             resultUri = StillImageVideoExporter.export(
                                                 context, selectedImage, durationSeconds, audioUri, preset,
                                                 environmentUris, environmentVideoUri,
-                                                motionIntensity = motionIntensity
+                                                motionIntensity = motionIntensity,
+                                                subjectOverEnvironment = useSubjectAsActor
                                             ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
