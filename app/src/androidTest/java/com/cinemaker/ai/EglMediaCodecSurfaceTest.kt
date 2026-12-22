@@ -61,11 +61,22 @@ class EglMediaCodecSurfaceTest {
                 val mesh = DepthSceneMeshBuilder.build(depth, 33, 33, depthScale = 0.9f)
                 repeat(frameCount) { frame ->
                     val progress = frame.toFloat() / (frameCount - 1).coerceAtLeast(1)
+                    // Reuse the same Bitmap object but mutate its pixels each frame.
+                    // The monotonically increasing revision must force a fresh GPU upload.
+                    val framePixels = IntArray(256 * 256)
+                    for (y in 0 until 256) for (x in 0 until 256) {
+                        val red = ((x + frame * 5) % 256)
+                        val blue = ((y + frame * 3) % 256)
+                        val green = if ((x / 24 + y / 24 + frame / 3) % 2 == 0) 220 else 45
+                        framePixels[y * 256 + x] = android.graphics.Color.rgb(red, green, blue)
+                    }
+                    texture.setPixels(framePixels, 0, 256, 0, 0, 256, 256)
                     activeRenderer.renderDepthFrame(
                         texture,
                         mesh,
                         CameraTrajectory.sample(CameraPath.ORBIT_360, progress),
-                        frame * 1_000_000_000L / 30L
+                        frame * 1_000_000_000L / 30L,
+                        textureRevision = frame.toLong()
                     )
                 }
             } finally {
