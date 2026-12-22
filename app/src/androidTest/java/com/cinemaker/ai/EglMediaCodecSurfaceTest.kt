@@ -2,8 +2,6 @@ package com.cinemaker.ai
 
 import android.graphics.Bitmap
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
 import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
@@ -22,22 +20,13 @@ class EglMediaCodecSurfaceTest {
         val width = 360
         val height = 640
         val frameCount = 45
-        var codec: MediaCodec? = null
-        var inputSurface: Surface? = null
+        var session: SurfaceAvcEncoderSession? = null
         var renderer: EglOffscreenRenderer? = null
         try {
-            val activeCodec = MediaCodec.createEncoderByType("video/avc")
-            codec = activeCodec
-            val format = MediaFormat.createVideoFormat("video/avc", width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 1_500_000)
-                setInteger(MediaFormat.KEY_FRAME_RATE, 30)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            }
-            activeCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val activeSurface = activeCodec.createInputSurface()
-            inputSurface = activeSurface
-            activeCodec.start()
+            val activeSession = SurfaceAvcEncoderSession.create(width, height, 30, 1_500_000)
+            session = activeSession
+            val activeCodec = activeSession.codec
+            val activeSurface = activeSession.inputSurface
             val activeRenderer = EglOffscreenRenderer(activeSurface, width, height)
             renderer = activeRenderer
 
@@ -84,7 +73,7 @@ class EglMediaCodecSurfaceTest {
             }
             renderer.close()
             renderer = null
-            activeCodec.signalEndOfInputStream()
+            activeSession.signalEndOfInputStream()
 
             val info = MediaCodec.BufferInfo()
             var outputFrames = 0
@@ -107,9 +96,7 @@ class EglMediaCodecSurfaceTest {
             assertTrue("Expected encoded frames from EGL Surface, got $outputFrames.", outputFrames >= frameCount / 2)
         } finally {
             try { renderer?.close() } catch (_: Exception) {}
-            try { codec?.stop() } catch (_: Exception) {}
-            try { codec?.release() } catch (_: Exception) {}
-            try { inputSurface?.release() } catch (_: Exception) {}
+            try { session?.close() } catch (_: Exception) {}
         }
     }
 }
