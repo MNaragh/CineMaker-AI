@@ -371,6 +371,11 @@ object StillImageVideoExporter {
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 ?: error("مدت فایل MP4 قابل خواندن نیست.")
             check(duration >= expectedSeconds * 850L) { "مدت ویدئوی خروجی ناقص است." }
+            val decodedWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val decodedHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            check(decodedWidth == WIDTH && decodedHeight == HEIGHT) {
+                "ابعاد ویدئوی رمزگشایی‌شده با خروجی مورد انتظار سازگار نیست."
+            }
             // Sample inside the visible body of the clip. The first and last frames
             // may be intentionally black when the selected transition is Fade to Black.
             val times = listOf(
@@ -384,20 +389,28 @@ object StillImageVideoExporter {
                 try {
                     var visible = 0
                     var total = 0
-                    val sx = (frame.width / 24).coerceAtLeast(1)
-                    val sy = (frame.height / 24).coerceAtLeast(1)
+                    var lumaSum = 0L
+                    // A denser sample and an average-luma floor prevent a tiny always-on
+                    // creator signature from making an otherwise black MP4 pass validation.
+                    val sx = (frame.width / 32).coerceAtLeast(1)
+                    val sy = (frame.height / 32).coerceAtLeast(1)
                     var y = 0
                     while (y < frame.height) {
                         var x = 0
                         while (x < frame.width) {
                             val p = frame.getPixel(x, y)
-                            if (((p shr 16) and 255) + ((p shr 8) and 255) + (p and 255) > 30) visible++
+                            val red = (p shr 16) and 255
+                            val green = (p shr 8) and 255
+                            val blue = p and 255
+                            val luma = (299L * red + 587L * green + 114L * blue) / 1000L
+                            if (luma > 18L) visible++
+                            lumaSum += luma
                             total++
                             x += sx
                         }
                         y += sy
                     }
-                    if (total > 0 && visible.toFloat() / total >= 0.005f) validFrames++
+                    if (FrameQualityGate.isAcceptable(total, visible, lumaSum)) validFrames++
                 } finally {
                     if (!frame.isRecycled) frame.recycle()
                 }
