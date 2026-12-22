@@ -378,6 +378,12 @@ object StillImageVideoExporter {
                 val canvas = Canvas(frameBitmap)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 val depthFields = depthMaps.map { buildDepthGrid(it) }
+                // Scale parallax conservatively per scene. Flat/uncertain depth maps receive
+                // less displacement, reducing the chance of face and object deformation.
+                val depthStrengths = depthFields.map { field ->
+                    val span = (field.maxOrNull() ?: 0.5f) - (field.minOrNull() ?: 0.5f)
+                    (0.10f + span.coerceIn(0f, 1f) * 0.14f).coerceIn(0.10f, 0.24f)
+                }
                 val total = FPS * durationSeconds
                 var frame = 0
                 var inputEnded = false
@@ -388,7 +394,7 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, depthFields, frame, total, preset)
+                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset)
                             input.put(toNv12(frameBitmap))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
@@ -543,7 +549,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, frame: Int, total: Int, preset: String) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val scenePosition = raw * sources.size
@@ -574,7 +580,9 @@ object StillImageVideoExporter {
             val roll = move.rollDegrees * wave + move.continuousRollDegrees * local
             canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
 
-            val depthField = depthFields.getOrNull(sources.indexOf(source))
+            val sourceIndex = sources.indexOf(source)
+            val depthField = depthFields.getOrNull(sourceIndex)
+            val depthStrength = depthStrengths.getOrNull(sourceIndex) ?: 0.16f
             if (depthField != null && depthField.size == 33 * 33) {
                 // A 32x32 textured mesh bends each depth band by a small, depth-dependent
                 // amount. This creates real image-space parallax in the encoded MP4.
@@ -586,8 +594,8 @@ object StillImageVideoExporter {
                         val fx = col.toFloat() / mesh
                         val index = row * (mesh + 1) + col
                         val relativeDepth = depthField[index] - 0.5f
-                        val parallaxX = -driftX * relativeDepth * 0.42f
-                        val parallaxY = -driftY * relativeDepth * 0.42f
+                        val parallaxX = -driftX * relativeDepth * depthStrength
+                        val parallaxY = -driftY * relativeDepth * depthStrength
                         vertices[index * 2] = left + fx * w + parallaxX
                         vertices[index * 2 + 1] = top + fy * h + parallaxY
                     }
