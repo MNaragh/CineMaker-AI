@@ -56,6 +56,8 @@ fun CineMakerHome() {
     var subjectHorizontal by remember { mutableFloatStateOf(0.5f) }
     var subjectBottom by remember { mutableFloatStateOf(0.94f) }
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
+    var poseNotice by remember { mutableStateOf<String?>(null) }
+    var isAnalyzingPose by remember { mutableStateOf(false) }
     var isRendering by remember { mutableStateOf(false) }
     var renderProgress by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
@@ -135,6 +137,55 @@ fun CineMakerHome() {
                                 Text("در خروجی، اگر سوژه انسانی به‌خوبی تشخیص داده شود، جداسازی خودکار سوژه و نرم‌کردن پس‌زمینه نیز به‌صورت آفلاین انجام می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (imageUri == null) "＋ انتخاب عکس" else "✓ عکس انتخاب شد")
+                                }
+                                OutlinedButton(
+                                    enabled = imageUri != null && !isAnalyzingPose,
+                                    onClick = {
+                                        val selected = imageUri ?: return@OutlinedButton
+                                        isAnalyzingPose = true
+                                        poseNotice = "در حال تشخیص نقاط اسکلتی بدن به‌صورت آفلاین…"
+                                        scope.launch {
+                                            var actorBitmap: Bitmap? = null
+                                            try {
+                                                actorBitmap = withContext(Dispatchers.IO) {
+                                                    context.contentResolver.openInputStream(selected).use { stream ->
+                                                        requireNotNull(stream) { "عکس سوژه باز نشد." }
+                                                        val decoded = BitmapFactory.decodeStream(stream)
+                                                            ?: error("خواندن عکس سوژه ناموفق بود.")
+                                                        val maxSide = maxOf(decoded.width, decoded.height)
+                                                        if (maxSide > 768) {
+                                                            val ratio = 768f / maxSide
+                                                            val scaled = Bitmap.createScaledBitmap(decoded,
+                                                                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                                                                (decoded.height * ratio).toInt().coerceAtLeast(1), true)
+                                                            if (scaled !== decoded) decoded.recycle()
+                                                            scaled
+                                                        } else decoded
+                                                    }
+                                                }
+                                                val summary = withContext(Dispatchers.Default) {
+                                                    ActorPoseAnalyzer(context).use { it.analyze(requireNotNull(actorBitmap)) }
+                                                }
+                                                poseNotice = if (summary.visiblePointCount >= 12) {
+                                                    "اسکلت سوژه شناسایی شد: ${summary.visiblePointCount} نقطه از ${summary.points.size} نقطه با اطمینان مناسب. این نقشه، پایهٔ مرحلهٔ بعدی ساخت ریگ و حرکت بدن است؛ هنوز به معنی انیمیشن بدن نیست."
+                                                } else {
+                                                    "تشخیص بدن کامل نبود (${summary.visiblePointCount} نقطهٔ قابل‌اعتماد). برای تحلیل بهتر، عکس تمام‌قد، واضح و با دست‌وپاهای قابل‌مشاهده انتخاب کن."
+                                                }
+                                            } catch (error: Exception) {
+                                                poseNotice = "تحلیل اسکلت ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                            } finally {
+                                                actorBitmap?.let { if (!it.isRecycled) it.recycle() }
+                                                isAnalyzingPose = false
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (isAnalyzingPose) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    else Text("تحلیل اسکلت و نقاط مفصلی سوژه")
+                                }
+                                poseNotice?.let {
+                                    Text(it, color = Gold, style = MaterialTheme.typography.bodySmall)
                                 }
                                 OutlinedButton(onClick = { environmentPicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (environmentUris.isEmpty()) "＋ افزودن چند عکس از محیط (حداکثر ۵ عکس)" else "✓ ${environmentUris.size} عکس محیط انتخاب شد")
