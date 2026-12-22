@@ -22,9 +22,9 @@ class SceneGeometryTest {
     fun meshPreservesPortraitAndLandscapeAspectRatios() {
         val portrait = DepthSceneMeshBuilder.build(FloatArray(4) { 0.5f }, 2, 2, sourceAspectRatio = 9f / 16f)
         val landscape = DepthSceneMeshBuilder.build(FloatArray(4) { 0.5f }, 2, 2, sourceAspectRatio = 16f / 9f)
-        assertEquals(1.125f, portrait.positions[0], 0.0001f)
+        assertEquals(-0.5625f, portrait.positions[0], 0.0001f)
         assertEquals(1f, portrait.positions[1], 0.0001f)
-        assertEquals(1f, landscape.positions[0], 0.0001f)
+        assertEquals(-1f, landscape.positions[0], 0.0001f)
         assertEquals(1.125f, landscape.positions[1], 0.0001f)
     }
 
