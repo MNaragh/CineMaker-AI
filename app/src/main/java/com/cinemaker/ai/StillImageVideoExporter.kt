@@ -689,13 +689,17 @@ object StillImageVideoExporter {
         "Cinematic Push-In" -> CameraMove(1.02f, 1.42f, travelY = -0.035f, arcAmount = 0.35f)
         "Reverse Dolly" -> CameraMove(1.42f, 1.02f, travelX = -0.045f, arcAmount = 0.25f)
         "Diagonal Reveal" -> CameraMove(1.22f, 1.18f, travelX = 0.14f, travelY = 0.12f, arcAmount = 0.6f)
-        "Handheld Drift" -> CameraMove(1.12f, 1.16f, travelX = 0.035f, travelY = 0.025f, rollDegrees = 0.7f, arcAmount = 0.5f)
+        "Handheld Drift" -> CameraMove(1.12f, 1.16f, travelX = 0.035f, travelY = 0.025f, rollDegrees = 0.7f, arcAmount = 0.5f, pathStyle = "handheld")
         "Whip Pan" -> CameraMove(1.18f, 1.30f, travelX = 0.22f, rollDegrees = 2.5f, continuousRollDegrees = -1.5f, rapid = true, pathStyle = "whip")
         "Cinematic · S-Curve" -> CameraMove(1.08f, 1.28f, travelX = 0.11f, travelY = 0.035f, rollDegrees = 1.1f, pathStyle = "s_curve")
         "Cinematic · Parallax Sweep" -> CameraMove(1.18f, 1.22f, travelX = 0.12f, travelY = -0.025f, arcAmount = 1f, pathStyle = "parallax")
         "Dynamic · Corkscrew" -> CameraMove(1.12f, 1.34f, travelX = 0.10f, travelY = 0.10f, rollDegrees = 4f, continuousRollDegrees = 8f, rapid = true, pathStyle = "corkscrew")
         "Dynamic · Jib Reveal" -> CameraMove(1.30f, 1.10f, travelX = 0.035f, travelY = 0.16f, rollDegrees = 0.8f, pathStyle = "jib")
         "Dynamic · Snap Zoom" -> CameraMove(1.02f, 1.40f, travelY = -0.02f, rapid = true, pathStyle = "snap_zoom")
+        "Cinematic · Orbit Arc" -> CameraMove(1.10f, 1.24f, travelX = 0.12f, travelY = 0.045f, rollDegrees = 1.4f, continuousRollDegrees = -1.2f, arcAmount = 1f, pathStyle = "orbit_arc")
+        "Cinematic · Dolly Zoom" -> CameraMove(1.34f, 1.06f, travelX = 0.035f, travelY = 0.035f, pathStyle = "vertigo")
+        "Dynamic · Roll & Rise" -> CameraMove(1.14f, 1.30f, travelX = 0.055f, travelY = 0.18f, rollDegrees = 3.2f, continuousRollDegrees = -4f, rapid = true, pathStyle = "jib")
+        "Dynamic · Speed Ramp" -> CameraMove(1.06f, 1.38f, travelX = 0.13f, travelY = -0.04f, rollDegrees = 1.8f, rapid = true, pathStyle = "speed_ramp")
         else -> CameraMove(1.0f, 1.20f, travelX = -0.025f)
     }
 
@@ -783,12 +787,20 @@ object StillImageVideoExporter {
                 "s_curve" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.075f
                 "parallax" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.055f
                 "corkscrew" -> linearX + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.085f
+                "orbit_arc" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.085f
+                "handheld" -> linearX + kotlin.math.sin(t * Math.PI * 6.4).toFloat() * 0.0045f
+                "vertigo" -> linearX + kotlin.math.sin(t * Math.PI).toFloat() * 0.018f
+                "speed_ramp" -> move.travelX * (smooth((t * 1.28f).coerceIn(0f, 1f)) - 0.5f) * 2f
                 "whip" -> move.travelX * ((smooth((t * 1.55f).coerceIn(0f, 1f)) * 1.65f) - 0.82f)
                 else -> linearX + arc * 0.018f
             }
             val pathY = when (move.pathStyle) {
                 "parallax" -> linearY + kotlin.math.sin(t * Math.PI * 2.0).toFloat() * 0.018f
                 "corkscrew" -> linearY + kotlin.math.cos(t * Math.PI * 2.0).toFloat() * 0.032f
+                "orbit_arc" -> linearY + kotlin.math.sin(t * Math.PI).toFloat() * 0.028f
+                "handheld" -> linearY + kotlin.math.sin(t * Math.PI * 5.2).toFloat() * 0.0035f
+                "vertigo" -> linearY - kotlin.math.sin(t * Math.PI).toFloat() * 0.012f
+                "speed_ramp" -> linearY + kotlin.math.sin(t * Math.PI).toFloat() * 0.018f
                 "jib" -> linearY - kotlin.math.sin(t * Math.PI / 2.0).toFloat() * 0.075f
                 "whip" -> linearY + kotlin.math.sin(t * Math.PI).toFloat() * 0.012f
                 else -> linearY
