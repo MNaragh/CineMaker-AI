@@ -99,6 +99,75 @@ class EglOffscreenRenderer(
 
 
     /**
+     * Renders a validated closed volumetric surface to the encoder Surface.
+     * Unlike a depth-relief grid, this path consumes independent XYZ vertices
+     * and indexed front/side/rear triangles with depth-tested perspective.
+     */
+    internal fun renderVolumetricMesh(
+        mesh: VolumetricMesh,
+        presentationTimeNs: Long,
+        rotationDegrees: Float = 0f
+    ) {
+        check(!closed) { "Renderer is closed." }
+        require(presentationTimeNs >= 0L) { "Presentation timestamp cannot be negative." }
+        mesh.validate(requireClosedSurface = true)
+        require(mesh.vertexCount <= 65536) { "Volumetric mesh exceeds GLES2 index capacity." }
+        checkEgl(EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context), "eglMakeCurrent")
+
+        val interleaved = ByteBuffer.allocateDirect(mesh.vertexCount * 6 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        for (vertex in 0 until mesh.vertexCount) {
+            val offset = vertex * 3
+            interleaved.put(mesh.positions[offset])
+            interleaved.put(mesh.positions[offset + 1])
+            interleaved.put(mesh.positions[offset + 2])
+            // Neutral warm material tint; production scene materials will be
+            // supplied by the reconstruction asset rather than this test default.
+            interleaved.put(0.92f)
+            interleaved.put(0.68f)
+            interleaved.put(0.34f)
+        }
+        interleaved.position(0)
+        val indices = ByteBuffer.allocateDirect(mesh.triangleIndices.size * 2)
+            .order(ByteOrder.nativeOrder()).asShortBuffer()
+        mesh.triangleIndices.forEach { indices.put(it.toShort()) }
+        indices.position(0)
+
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glCullFace(GLES20.GL_BACK)
+        GLES20.glClearColor(0.012f, 0.016f, 0.025f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val projection = Matrix4.perspective(48f, width.toFloat() / height, 0.1f, 30f)
+        val view = Matrix4.lookAt(0f, 0.25f, 5.2f, 0f, 0f, 0f, 0f, 1f, 0f)
+        val model = Matrix4.multiply(Matrix4.rotationY(rotationDegrees), Matrix4.rotationX(-8f))
+        val mvp = Matrix4.multiply(Matrix4.multiply(projection, view), model)
+
+        GLES20.glUseProgram(program)
+        GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+        GLES20.glEnableVertexAttribArray(positionLocation)
+        GLES20.glEnableVertexAttribArray(colorLocation)
+        interleaved.position(0)
+        GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
+        interleaved.position(3)
+        GLES20.glVertexAttribPointer(colorLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.triangleIndices.size, GLES20.GL_UNSIGNED_SHORT, indices)
+        GLES20.glDisableVertexAttribArray(positionLocation)
+        GLES20.glDisableVertexAttribArray(colorLocation)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glUseProgram(0)
+
+        checkGl("draw volumetric mesh")
+        checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs),
+            "eglPresentationTimeANDROID")
+        checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers")
+    }
+
+
+    /**
      * Renders a source-photo-textured depth mesh directly into the encoder Surface.
      * The mesh is a single-view depth reconstruction, not hidden-surface/volumetric 3D.
      * Bitmap ownership remains with the caller. All GL work stays on this renderer thread.
