@@ -742,7 +742,7 @@ object StillImageVideoExporter {
         val activeSession = requireNotNull(session)
         val activeRenderer = requireNotNull(renderer)
         val codec = activeSession.codec
-        val muxer = MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var muxer: MediaMuxer? = null
         val audioExtractor = if (audioFile != null) MediaExtractor() else null
         var muxerStarted = false
         var videoTrack = -1
@@ -753,12 +753,14 @@ object StillImageVideoExporter {
         val info = MediaCodec.BufferInfo()
 
         try {
+            muxer = MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val activeMuxer = requireNotNull(muxer)
             if (audioExtractor != null) {
                 audioExtractor.setDataSource(audioFile!!.absolutePath)
                 for (i in 0 until audioExtractor.trackCount) {
                     val format = audioExtractor.getTrackFormat(i)
                     if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC) {
-                        audioTrack = muxer.addTrack(format)
+                        audioTrack = activeMuxer.addTrack(format)
                         audioExtractor.selectTrack(i)
                         break
                     }
@@ -776,8 +778,8 @@ object StillImageVideoExporter {
                         outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> return reachedEos
                         outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             check(videoTrack < 0) { "AVC output format changed more than once." }
-                            videoTrack = muxer.addTrack(codec.outputFormat)
-                            muxer.start()
+                            videoTrack = activeMuxer.addTrack(codec.outputFormat)
+                            activeMuxer.start()
                             muxerStarted = true
                         }
                         outputIndex >= 0 -> {
@@ -791,7 +793,7 @@ object StillImageVideoExporter {
                                 ) { "AVC output buffer range is invalid." }
                                 output.position(info.offset)
                                 output.limit(info.offset + info.size)
-                                muxer.writeSampleData(videoTrack, output, info)
+                                activeMuxer.writeSampleData(videoTrack, output, info)
                                 encodedSamples++
                             }
                             val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
@@ -910,7 +912,7 @@ object StillImageVideoExporter {
                     audioInfo.set(0, size, pts, audioExtractor.sampleFlags)
                     buffer.position(0)
                     buffer.limit(size)
-                    muxer.writeSampleData(audioTrack, buffer, audioInfo)
+                    activeMuxer.writeSampleData(audioTrack, buffer, audioInfo)
                     if (!audioExtractor.advance()) break
                 }
             }
@@ -920,8 +922,8 @@ object StillImageVideoExporter {
             try { audioExtractor?.release() } catch (_: Exception) {}
             try { renderer?.close() } catch (_: Exception) {}
             try { session?.close() } catch (_: Exception) {}
-            try { if (muxerStarted) muxer.stop() } catch (_: Exception) {}
-            try { muxer.release() } catch (_: Exception) {}
+            try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
         }
     }
 
