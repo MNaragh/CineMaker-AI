@@ -81,6 +81,28 @@ object StillImageVideoExporter {
             }
             require(bitmaps.isNotEmpty()) { "برای ساخت ویدئو هیچ تصویر قابل استفاده‌ای وجود ندارد." }
 
+            // Separate a prominent person from the background when present.
+            // This is fully offline and gracefully falls back to the untouched image
+            // if the model cannot run or no confident person mask is found.
+            try {
+                SubjectSegmentationEnhancer(context).use { enhancer ->
+                    bitmaps.forEachIndexed { index, original ->
+                        try {
+                            val enhanced = enhancer.enhance(original)
+                            if (enhanced !== original) {
+                                bitmaps[index] = enhanced
+                                if (!original.isRecycled) original.recycle()
+                            }
+                        } catch (_: Exception) {
+                            // Keep the original frame; segmentation is an enhancement, not a hard dependency.
+                        }
+                        onProgress(15 + ((index + 1) * 10 / bitmaps.size))
+                    }
+                }
+            } catch (_: Exception) {
+                onProgress(25)
+            }
+
             // Estimate a compact relative-depth field for every selected scene, entirely on-device.
             // Depth maps are used by the MP4 renderer for subtle mesh parallax, not just preview.
             val estimator = DepthAnythingEstimator(context)
@@ -101,7 +123,7 @@ object StillImageVideoExporter {
                         val compact = Bitmap.createScaledBitmap(estimated, 256, 256, true)
                         if (compact !== estimated) estimated.recycle()
                         depthMaps += compact
-                        onProgress(15 + ((index + 1) * 20 / bitmaps.size))
+                        onProgress(25 + ((index + 1) * 15 / bitmaps.size))
                     } finally {
                         if (probe !== sourceBitmap && !probe.isRecycled) probe.recycle()
                     }
@@ -131,7 +153,7 @@ object StillImageVideoExporter {
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
                 render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset) { encoded ->
-                    onProgress(35 + (encoded * 63 / 100))
+                    onProgress(40 + (encoded * 58 / 100))
                 }
             }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
