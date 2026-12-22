@@ -2,13 +2,59 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "feature/**" ]
+    branches: [ "main", "feature/**", "ci/**" ]
+  pull_request:
+    branches: [ "feature/**" ]
+
 concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
-  build:
+  prepare-models:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Cache downloaded AI models
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets
+          key: cinemaker-ai-models-v1-depth256-pose-lite-selfie-float16
+      - name: Download and verify AI models
+        run: |
+          mkdir -p app/src/main/assets
+          if [ ! -s app/src/main/assets/fused_model_uint8_256.onnx ]; then
+            curl -fL --retry 3 --retry-delay 2 \
+              "https://github.com/shubham0204/Depth-Anything-Android/releases/download/model-v2/fused_model_uint8_256.onnx" \
+              -o app/src/main/assets/fused_model_uint8_256.onnx
+          fi
+          if [ ! -s app/src/main/assets/pose_landmarker_lite.task ]; then
+            curl -fL --retry 3 --retry-delay 2 \
+              "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task" \
+              -o app/src/main/assets/pose_landmarker_lite.task
+          fi
+          if [ ! -s app/src/main/assets/selfie_segmenter.tflite ]; then
+            curl -fL --retry 3 --retry-delay 2 \
+              "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite" \
+              -o app/src/main/assets/selfie_segmenter.tflite
+          fi
+          echo "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b  app/src/main/assets/selfie_segmenter.tflite" | sha256sum -c -
+          test -s app/src/main/assets/fused_model_uint8_256.onnx
+          test -s app/src/main/assets/pose_landmarker_lite.task
+      - name: Upload shared model assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinemaker-models
+          path: app/src/main/assets/
+          if-no-files-found: error
+          retention-days: 1
+
+  unit-and-build:
+    needs: prepare-models
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,38 +72,11 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-      - name: Cache downloaded AI models
-        uses: actions/cache@v4
+      - name: Download shared model assets
+        uses: actions/download-artifact@v4
         with:
-          path: app/src/main/assets
-          key: cinemaker-ai-models-v1-depth256-pose-lite-selfie-float16
-      - name: Download Depth Anything V2 Small model
-        run: |
-          mkdir -p app/src/main/assets
-          if [ ! -s app/src/main/assets/fused_model_uint8_256.onnx ]; then
-            curl -fL --retry 3 --retry-delay 2 \
-              "https://github.com/shubham0204/Depth-Anything-Android/releases/download/model-v2/fused_model_uint8_256.onnx" \
-              -o app/src/main/assets/fused_model_uint8_256.onnx
-          fi
-          test -s app/src/main/assets/fused_model_uint8_256.onnx
-      - name: Download MediaPipe pose landmarker model
-        run: |
-          mkdir -p app/src/main/assets
-          if [ ! -s app/src/main/assets/pose_landmarker_lite.task ]; then
-            curl -fL --retry 3 --retry-delay 2 \
-              "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task" \
-              -o app/src/main/assets/pose_landmarker_lite.task
-          fi
-          test -s app/src/main/assets/pose_landmarker_lite.task
-      - name: Download MediaPipe selfie segmentation model
-        run: |
-          mkdir -p app/src/main/assets
-          if [ ! -s app/src/main/assets/selfie_segmenter.tflite ]; then
-            curl -fL --retry 3 --retry-delay 2 \
-              "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite" \
-              -o app/src/main/assets/selfie_segmenter.tflite
-          fi
-          echo "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b  app/src/main/assets/selfie_segmenter.tflite" | sha256sum -c -
+          name: cinemaker-models
+          path: app/src/main/assets/
       - name: Generate CI-only debug signing key
         run: |
           keytool -genkeypair -v \
@@ -67,18 +86,8 @@ jobs:
             -keypass android \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-      - name: Run actor motion unit tests
-        run: gradle testDebugUnitTest --no-daemon
-      - name: Run EGL to MediaCodec surface test on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          script: gradle connectedDebugAndroidTest
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Run unit tests and build in one Gradle invocation
+        run: gradle testDebugUnitTest assembleDebug --no-daemon --parallel
       - name: Enforce v1 and v2 APK signatures
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
@@ -100,16 +109,55 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/cinemaker-apk-badging.txt
           grep -q "package: name='com.cinemaker.ai' versionCode='9' versionName='0.9.0'" /tmp/cinemaker-apk-badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK" | tee /tmp/cinemaker-apk-signature.txt
-          echo "v1 signing is optional for the Android 12 minimum device target; v2 is mandatory."
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" /tmp/cinemaker-apk-signature.txt
           unzip -Z1 "$APK" | grep -Fxq "classes.dex"
           unzip -Z1 "$APK" | grep -Fxq "assets/fused_model_uint8_256.onnx"
           unzip -Z1 "$APK" | grep -Fxq "assets/pose_landmarker_lite.task"
           unzip -Z1 "$APK" | grep -Fxq "assets/selfie_segmenter.tflite"
           sha256sum "$APK"
-      - name: Upload APK
+      - name: Upload validated debug artifact
         uses: actions/upload-artifact@v4
         with:
           name: CineMaker-AI-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 3
+
+  instrumentation:
+    needs: prepare-models
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Download shared model assets
+        uses: actions/download-artifact@v4
+        with:
+          name: cinemaker-models
+          path: app/src/main/assets/
+      - name: Generate CI-only debug signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/ci-debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+      - name: Run EGL to MediaCodec surface instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: gradle connectedDebugAndroidTest --no-daemon
