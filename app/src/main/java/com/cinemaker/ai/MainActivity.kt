@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +59,8 @@ fun CineMakerHome() {
     var subjectBottom by remember { mutableFloatStateOf(0.94f) }
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var poseNotice by remember { mutableStateOf<String?>(null) }
+    var posePoints by remember { mutableStateOf<List<ActorPosePoint>>(emptyList()) }
+    var poseAspectRatio by remember { mutableFloatStateOf(0.75f) }
     var isAnalyzingPose by remember { mutableStateOf(false) }
     var isRendering by remember { mutableStateOf(false) }
     var renderProgress by remember { mutableIntStateOf(0) }
@@ -70,6 +74,8 @@ fun CineMakerHome() {
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         imageUri = it
+        posePoints = emptyList()
+        poseNotice = null
         if (it != null) {
             notice = "عکس انتخاب شد."
             depthPhoto?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
@@ -152,6 +158,7 @@ fun CineMakerHome() {
                                                         requireNotNull(stream) { "عکس سوژه باز نشد." }
                                                         val decoded = BitmapFactory.decodeStream(stream)
                                                             ?: error("خواندن عکس سوژه ناموفق بود.")
+                                                        poseAspectRatio = decoded.width.toFloat() / decoded.height.toFloat()
                                                         val maxSide = maxOf(decoded.width, decoded.height)
                                                         if (maxSide > 768) {
                                                             val ratio = 768f / maxSide
@@ -166,6 +173,7 @@ fun CineMakerHome() {
                                                 val summary = withContext(Dispatchers.Default) {
                                                     ActorPoseAnalyzer(context).use { it.analyze(requireNotNull(actorBitmap)) }
                                                 }
+                                                posePoints = summary.points
                                                 poseNotice = if (summary.visiblePointCount >= 12) {
                                                     "اسکلت سوژه شناسایی شد: ${summary.visiblePointCount} نقطه از ${summary.points.size} نقطه با اطمینان مناسب. این نقشه، پایهٔ مرحلهٔ بعدی ساخت ریگ و حرکت بدن است؛ هنوز به معنی انیمیشن بدن نیست."
                                                 } else {
@@ -186,6 +194,10 @@ fun CineMakerHome() {
                                 }
                                 poseNotice?.let {
                                     Text(it, color = Gold, style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (posePoints.isNotEmpty()) {
+                                    Text("نقشهٔ مفاصل شناسایی‌شده", color = Gold, style = MaterialTheme.typography.titleSmall)
+                                    PoseSkeletonPreview(points = posePoints, aspectRatio = poseAspectRatio)
                                 }
                                 OutlinedButton(onClick = { environmentPicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (environmentUris.isEmpty()) "＋ افزودن چند عکس از محیط (حداکثر ۵ عکس)" else "✓ ${environmentUris.size} عکس محیط انتخاب شد")
