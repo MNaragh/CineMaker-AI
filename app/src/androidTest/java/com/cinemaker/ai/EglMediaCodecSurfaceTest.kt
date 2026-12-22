@@ -49,6 +49,10 @@ class EglMediaCodecSurfaceTest {
                 }
                 depthBitmap.setPixels(depthPixels, 0, 64, 0, 0, 64, 64)
 
+                val info = MediaCodec.BufferInfo()
+                var videoTrack = -1
+                var encodedSamples = 0
+                var endOfStream = false
                 repeat(frameCount) { frame ->
                     val texturePixels = IntArray(256 * 256)
                     for (y in 0 until 256) for (x in 0 until 256) {
@@ -113,10 +117,6 @@ class EglMediaCodecSurfaceTest {
             renderer = null
             activeSession.signalEndOfInputStream()
 
-            val info = MediaCodec.BufferInfo()
-            var videoTrack = -1
-            var encodedSamples = 0
-            var endOfStream = false
             val deadline = System.nanoTime() + 30_000_000_000L
             while (!endOfStream && System.nanoTime() < deadline) {
                 when (val index = activeCodec.dequeueOutputBuffer(info, 10_000)) {
