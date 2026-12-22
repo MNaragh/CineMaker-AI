@@ -42,13 +42,15 @@ class EglMediaCodecSurfaceTest {
                     pixels[y * 256 + x] = android.graphics.Color.rgb(red, green, blue)
                 }
                 texture.setPixels(pixels, 0, 256, 0, 0, 256, 256)
-                val depth = FloatArray(33 * 33) { index ->
-                    val x = index % 33
-                    val y = index / 33
-                    (0.18f + x / 32f * 0.48f + y / 32f * 0.22f).coerceIn(0f, 1f)
-                }
-                val mesh = DepthSceneMeshBuilder.build(depth, 33, 33, depthScale = 0.9f)
-                repeat(frameCount) { frame ->
+                val depthBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                try {
+                    val depthPixels = IntArray(64 * 64)
+                    for (y in 0 until 64) for (x in 0 until 64) {
+                        val alpha = (46 + x * 2 + y).coerceIn(0, 255)
+                        depthPixels[y * 64 + x] = (alpha shl 24) or 0x00FFFFFF
+                    }
+                    depthBitmap.setPixels(depthPixels, 0, 64, 0, 0, 64, 64)
+                    repeat(frameCount) { frame ->
                     val progress = frame.toFloat() / (frameCount - 1).coerceAtLeast(1)
                     // Reuse the same Bitmap object but mutate its pixels each frame.
                     // The monotonically increasing revision must force a fresh GPU upload.
@@ -60,13 +62,26 @@ class EglMediaCodecSurfaceTest {
                         framePixels[y * 256 + x] = android.graphics.Color.rgb(red, green, blue)
                     }
                     texture.setPixels(framePixels, 0, 256, 0, 0, 256, 256)
+                    val plan = DepthMeshFramePlan.create(
+                        depthBitmap = depthBitmap,
+                        columns = 33,
+                        rows = 33,
+                        cameraPath = CameraPath.ORBIT_360,
+                        progress = progress,
+                        depthScale = 0.9f,
+                        sourceAspectRatio = 1f,
+                        worldHeight = 3.2f
+                    )
                     activeRenderer.renderDepthFrame(
                         texture,
-                        mesh,
-                        CameraTrajectory.sample(CameraPath.ORBIT_360, progress),
+                        plan.mesh,
+                        plan.cameraPose,
                         frame * 1_000_000_000L / 30L,
                         textureRevision = frame.toLong()
                     )
+                    }
+                } finally {
+                    if (!depthBitmap.isRecycled) depthBitmap.recycle()
                 }
             } finally {
                 if (!texture.isRecycled) texture.recycle()
