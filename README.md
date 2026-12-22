@@ -6,7 +6,7 @@ An Android-first, Persian-first cinematic photo-to-MP4 studio.
 - Local media selection and offline MP4 export on Android.
 - Multiple still images and optional environment-video keyframes arranged as a cinematic sequence.
 - Optional subject-over-environment mode: extract a person from the primary photo offline and composite the transparent cutout over separately selected environment photos/video frames before depth-aware rendering. This creates a multi-scene still-subject composite, not independent human animation.
-- On-device relative-depth estimation, 2.5D parallax, camera-motion presets and soft transitions.
+- On-device relative-depth estimation, 2.5D parallax, camera-motion presets, and selectable scene transitions (crossfade, direct cut, fade to black).
 - Optional offline person/background separation for a portrait-style focus effect.
 - Audio muxing, local gallery save, playback and sharing.
 - Permanent creator signature: `# c. Majid. Naraghizadeh`.
