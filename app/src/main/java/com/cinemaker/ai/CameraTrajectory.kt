@@ -16,7 +16,7 @@ internal object CameraTrajectory {
     /** Maps the app's public preset labels to the world-space 3D camera paths. */
     fun pathForPreset(preset: String): CameraPath = when (preset.trim().lowercase()) {
         "orbit 360°", "orbit 360", "dynamic · orbit chase", "dynamic · rapid orbit chase", "cinematic · orbit arc" -> CameraPath.ORBIT_360
-        "drone fly-in", "dynamic · drone chase", "dynamic · vertical chase", "aerial · vertical pullback", "dynamic · jib reveal" -> CameraPath.DRONE_FLY_IN
+        "drone fly-in", "dynamic · drone chase", "dynamic · vertical chase", "dynamic · jib reveal" -> CameraPath.DRONE_FLY_IN
         "cinematic · dolly zoom" -> CameraPath.DOLLY_IN
         "outdoor · epic pullback", "earth zoom-out", "reverse dolly", "aerial · vertical pullback" -> CameraPath.DOLLY_OUT
         else -> CameraPath.EPIC_ARC
