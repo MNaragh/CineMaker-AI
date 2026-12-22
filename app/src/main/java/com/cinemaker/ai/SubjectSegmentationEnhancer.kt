@@ -83,36 +83,34 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
         val offsetY = (INPUT - fittedHeight) / 2
 
         val inputBitmap = Bitmap.createBitmap(INPUT, INPUT, Bitmap.Config.ARGB_8888)
+        var squareMask: Bitmap? = null
+        var croppedMask: Bitmap? = null
+        var fullMask: Bitmap? = null
+        var subjectCutout: Bitmap? = null
+        var smallBackground: Bitmap? = null
+        var outputBackground: Bitmap? = null
+        var returnedBackground: Bitmap? = null
         try {
-            val inputCanvas = Canvas(inputBitmap)
-            inputCanvas.drawColor(Color.BLACK)
-            val inputPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            inputCanvas.drawBitmap(
-                source,
-                null,
-                android.graphics.RectF(
+            Canvas(inputBitmap).apply {
+                drawColor(Color.BLACK)
+                drawBitmap(source, null, android.graphics.RectF(
                     offsetX.toFloat(), offsetY.toFloat(),
                     (offsetX + fittedWidth).toFloat(), (offsetY + fittedHeight).toFloat()
-                ),
-                inputPaint
-            )
+                ), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            }
 
             val maskValues = runMask(inputBitmap)
-
             val maskPixels = IntArray(INPUT * INPUT)
             var alphaSum = 0L
             var foregroundPixels = 0
-            for (y in 0 until INPUT) {
-                for (x in 0 until INPUT) {
-                    val raw = maskValues[y * INPUT + x].coerceIn(0f, 1f)
-                    // Smooth threshold keeps antialiased hair/shoulder boundaries.
-                    val t = ((raw - 0.28f) / 0.44f).coerceIn(0f, 1f)
-                    val alpha = (t * t * (3f - 2f * t) * 255f).toInt().coerceIn(0, 255)
-                    maskPixels[y * INPUT + x] = (alpha shl 24) or 0x00FFFFFF
-                    if (x in offsetX until offsetX + fittedWidth && y in offsetY until offsetY + fittedHeight) {
-                        alphaSum += alpha.toLong()
-                        if (alpha >= 128) foregroundPixels++
-                    }
+            for (y in 0 until INPUT) for (x in 0 until INPUT) {
+                val raw = maskValues[y * INPUT + x].coerceIn(0f, 1f)
+                val t = ((raw - 0.28f) / 0.44f).coerceIn(0f, 1f)
+                val alpha = (t * t * (3f - 2f * t) * 255f).toInt().coerceIn(0, 255)
+                maskPixels[y * INPUT + x] = (alpha shl 24) or 0x00FFFFFF
+                if (x in offsetX until offsetX + fittedWidth && y in offsetY until offsetY + fittedHeight) {
+                    alphaSum += alpha.toLong()
+                    if (alpha >= 128) foregroundPixels++
                 }
             }
 
@@ -121,44 +119,37 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
             // Avoid blurring landscapes, tiny false detections, or nearly full-frame masks.
             if (maskCoverage < 0.018f || hardCoverage < 0.012f || hardCoverage > 0.94f) return source
 
-            val squareMask = Bitmap.createBitmap(INPUT, INPUT, Bitmap.Config.ARGB_8888)
-            squareMask.setPixels(maskPixels, 0, INPUT, 0, 0, INPUT, INPUT)
-            val croppedMask = Bitmap.createBitmap(squareMask, offsetX, offsetY, fittedWidth, fittedHeight)
-            val fullMask = Bitmap.createScaledBitmap(croppedMask, source.width, source.height, true)
-            if (croppedMask !== squareMask && croppedMask !== fullMask) croppedMask.recycle()
-            if (squareMask !== croppedMask && squareMask !== fullMask) squareMask.recycle()
-
-            val subjectCutout = source.copy(Bitmap.Config.ARGB_8888, true)
-            try {
-                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-                }
-                Canvas(subjectCutout).drawBitmap(fullMask, 0f, 0f, maskPaint)
-                maskPaint.xfermode = null
-
-                // Two-scale reduction/upscale produces a fast, mobile-friendly soft background.
-                val blurScale = 14
-                val smallWidth = (source.width / blurScale).coerceAtLeast(1)
-                val smallHeight = (source.height / blurScale).coerceAtLeast(1)
-                val smallBackground = Bitmap.createScaledBitmap(source, smallWidth, smallHeight, true)
-                val background = Bitmap.createScaledBitmap(smallBackground, source.width, source.height, true)
-                if (background !== smallBackground) smallBackground.recycle()
-
-                val compositeCanvas = Canvas(background)
-                compositeCanvas.drawBitmap(
-                    subjectCutout, 0f, 0f,
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                )
-                fullMask.recycle()
-                subjectCutout.recycle()
-                return background
-            } catch (error: Throwable) {
-                if (!subjectCutout.isRecycled) subjectCutout.recycle()
-                fullMask.recycle()
-                throw error
+            squareMask = Bitmap.createBitmap(INPUT, INPUT, Bitmap.Config.ARGB_8888).also {
+                it.setPixels(maskPixels, 0, INPUT, 0, 0, INPUT, INPUT)
             }
+            croppedMask = Bitmap.createBitmap(requireNotNull(squareMask), offsetX, offsetY, fittedWidth, fittedHeight)
+            fullMask = Bitmap.createScaledBitmap(requireNotNull(croppedMask), source.width, source.height, true)
+            subjectCutout = source.copy(Bitmap.Config.ARGB_8888, true)
+                ?: throw IllegalStateException("ساخت لایه سوژه ناموفق بود.")
+            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+            }
+            Canvas(requireNotNull(subjectCutout)).drawBitmap(requireNotNull(fullMask), 0f, 0f, maskPaint)
+            maskPaint.xfermode = null
+
+            // Two-scale reduction/upscale produces a fast, mobile-friendly soft background.
+            val blurScale = 14
+            val smallWidth = (source.width / blurScale).coerceAtLeast(1)
+            val smallHeight = (source.height / blurScale).coerceAtLeast(1)
+            smallBackground = Bitmap.createScaledBitmap(source, smallWidth, smallHeight, true)
+            outputBackground = Bitmap.createScaledBitmap(requireNotNull(smallBackground), source.width, source.height, true)
+            Canvas(requireNotNull(outputBackground)).drawBitmap(
+                requireNotNull(subjectCutout), 0f, 0f,
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+            returnedBackground = outputBackground
+            outputBackground = null
+            return requireNotNull(returnedBackground)
         } finally {
             if (!inputBitmap.isRecycled) inputBitmap.recycle()
+            listOf(squareMask, croppedMask, fullMask, subjectCutout, smallBackground, outputBackground).forEach {
+                it?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+            }
         }
     }
 
