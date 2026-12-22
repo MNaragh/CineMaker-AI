@@ -426,7 +426,7 @@ object StillImageVideoExporter {
             android.graphics.BitmapFactory.decodeStream(stream, null, options)
                 ?: throw IllegalArgumentException("خواندن عکس شماره $index ناموفق بود.")
         }
-        try { requireVisibleImage(decoded, "عکس شماره $index"); decoded }
+        return try { requireVisibleImage(decoded, "عکس شماره $index"); decoded }
         catch (e: Throwable) { if (!decoded.isRecycled) decoded.recycle(); throw e }
     }
 
