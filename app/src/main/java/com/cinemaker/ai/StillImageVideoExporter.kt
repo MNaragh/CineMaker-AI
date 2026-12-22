@@ -75,6 +75,7 @@ object StillImageVideoExporter {
     }
 
     suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, transitionStyle: String = "Crossfade", subjectScale: Float = 1f, subjectHorizontal: Float = 0.5f, subjectBottom: Float = 0.94f, actorMotionStyle: ActorMotionStyle = ActorMotionStyle.WALK, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+        var diagnosticStage = "اعتبارسنجی ورودی‌ها"
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
@@ -90,6 +91,7 @@ object StillImageVideoExporter {
         var actorLayer: ActorAnimationLayer? = null
         try {
             if (subjectOverEnvironment) {
+                diagnosticStage = "جداسازی سوژه از محیط"
                 val subjectPhoto = decodeSceneBitmap(context, source, 1)
                 var cutout: Bitmap? = null
                 try {
@@ -131,6 +133,7 @@ object StillImageVideoExporter {
                     cutout?.let { if (!it.isRecycled) it.recycle() }
                 }
             } else {
+                diagnosticStage = "بارگذاری و آماده‌سازی تصاویر"
                 sceneUris.forEachIndexed { index, imageUri ->
                     bitmaps += decodeSceneBitmap(context, imageUri, index + 1)
                     onProgress(5 + ((index + 1) * 10 / sceneUris.size))
@@ -153,7 +156,8 @@ object StillImageVideoExporter {
                                 }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
-                            } catch (_: Exception) {
+                            } catch (error: Exception) {
+                                CineMakerErrorReporter.record(context, "بهبود سوژه (ادامه با تصویر اصلی)", error, "SEGMENTATION_FALLBACK")
                                 // Keep the original frame; segmentation is an enhancement, not a hard dependency.
                             }
                             onProgress(15 + ((index + 1) * 10 / bitmaps.size))
@@ -161,7 +165,8 @@ object StillImageVideoExporter {
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    CineMakerErrorReporter.record(context, "راه‌اندازی جداسازی سوژه (ادامه بدون بهبود)", error, "SEGMENTATION_FALLBACK")
                     onProgress(25)
                 }
             }
@@ -169,6 +174,7 @@ object StillImageVideoExporter {
             // Depth estimation is an enhancement, not a hard dependency for MP4 export.
             // If the on-device model is unavailable or one scene cannot be processed,
             // keep the selected images and render a stable camera-only fallback.
+            diagnosticStage = "تخمین عمق صحنه"
             try {
                 val estimator = DepthAnythingEstimator(context)
                 try {
@@ -198,7 +204,8 @@ object StillImageVideoExporter {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                CineMakerErrorReporter.record(context, "تخمین عمق (ادامه با حرکت دوربین بدون عمق)", error, "DEPTH_FALLBACK")
                 // A partial set of depth maps would misalign maps with scene indices.
                 // Discard it and safely render every scene without depth displacement.
                 depthMaps.forEach { if (!it.isRecycled) it.recycle() }
@@ -206,12 +213,14 @@ object StillImageVideoExporter {
                 onProgress(40)
             }
         } catch (error: Throwable) {
+            CineMakerErrorReporter.record(context, diagnosticStage, error, "PRE_RENDER_FAILURE")
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             depthMaps.forEach { if (!it.isRecycled) it.recycle() }
             actorLayer?.bitmap?.let { if (!it.isRecycled) it.recycle() }
             throw error
         }
         val name = "CineMaker_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        diagnosticStage = "ایجاد فایل خروجی در گالری"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -228,8 +237,10 @@ object StillImageVideoExporter {
             }
         var tempAac: File? = null
         try {
+            diagnosticStage = "آماده‌سازی صدا"
             val selectedAudio = audioSource ?: environmentVideoSource?.takeIf { hasAudioTrack(context, it) }
             if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio, durationSeconds)
+            diagnosticStage = "رندر فریم‌ها و رمزگذاری H.264"
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
                 render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f), transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle) { encoded ->
@@ -237,6 +248,7 @@ object StillImageVideoExporter {
                 }
             }
             // Mandatory quality gate: do not publish a black, truncated, or unreadable MP4.
+            diagnosticStage = "اعتبارسنجی و بازخوانی MP4 نهایی"
             verifyMp4Output(context, uri, durationSeconds)
             val publishedRows = resolver.update(
                 uri,
@@ -248,6 +260,7 @@ object StillImageVideoExporter {
             onProgress(100)
             uri
         } catch (error: Throwable) {
+            CineMakerErrorReporter.record(context, diagnosticStage, error, "EXPORT_FAILURE")
             resolver.delete(uri, null, null)
             throw error
         } finally {
