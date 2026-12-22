@@ -105,6 +105,26 @@ class SceneGeometryTest {
     }
 
     @Test
+    fun supportedCameraPathsRemainFiniteAndContinuousAcrossTheShot() {
+        listOf(CameraPath.DOLLY_IN, CameraPath.DOLLY_OUT, CameraPath.DRONE_FLY_IN, CameraPath.EPIC_ARC).forEach { path ->
+            var previous = CameraTrajectory.sample(path, 0f)
+            for (step in 1..100) {
+                val current = CameraTrajectory.sample(path, step / 100f)
+                val values = listOf(current.eyeX, current.eyeY, current.eyeZ,
+                    current.targetX, current.targetY, current.targetZ)
+                assertTrue(values.all { it.isFinite() })
+                val delta = kotlin.math.sqrt(
+                    (current.eyeX - previous.eyeX) * (current.eyeX - previous.eyeX) +
+                    (current.eyeY - previous.eyeY) * (current.eyeY - previous.eyeY) +
+                    (current.eyeZ - previous.eyeZ) * (current.eyeZ - previous.eyeZ)
+                )
+                assertTrue("Camera path $path has a discontinuity at step $step: $delta", delta < 0.25f)
+                previous = current
+            }
+        }
+    }
+
+    @Test
     fun dollyMovesCameraForwardWithoutChangingTarget() {
         val start = CameraTrajectory.sample(CameraPath.DOLLY_IN, 0f)
         val end = CameraTrajectory.sample(CameraPath.DOLLY_IN, 1f)

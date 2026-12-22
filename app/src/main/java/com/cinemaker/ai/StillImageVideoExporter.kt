@@ -750,7 +750,7 @@ object StillImageVideoExporter {
      * Surface-input AVC path for depth-enabled scenes. The existing Canvas compositor
      * still creates the complete frame (grade, actor, transitions and signature); EGL
      * then maps that frame onto the per-frame depth mesh before H.264 encoding.
-     * Returns false only when Surface/EGL setup fails before the muxer is opened.
+     * Setup and render failures are fatal; a 2D/YUV fallback is deliberately forbidden.
      */
     private fun renderWithSurface(
         context: Context,
@@ -1261,7 +1261,7 @@ object StillImageVideoExporter {
             aspect < 0.72f -> "Cinematic Push-In"
             aspect > 1.55f && depthRange > 0.18f -> "Cinematic · Parallax Sweep"
             aspect > 1.55f -> "Outdoor · Tracking Shot"
-            depthRange > 0.30f -> "Cinematic · Orbit Arc"
+            depthRange > 0.30f -> "Epic Shot"
             depthRange > 0.16f -> "Cinematic · S-Curve"
             else -> "Indoor · Dolly In"
         }
