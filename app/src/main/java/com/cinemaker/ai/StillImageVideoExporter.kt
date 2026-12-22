@@ -653,8 +653,14 @@ object StillImageVideoExporter {
                         val relativeDepth = depthField[index] - 0.5f
                         val parallaxX = -driftX * relativeDepth * depthStrength
                         val parallaxY = -driftY * relativeDepth * depthStrength
-                        vertices[index * 2] = left + fx * w + parallaxX
-                        vertices[index * 2 + 1] = top + fy * h + parallaxY
+                        // A forward/backward camera move also changes apparent scale by depth.
+                        // Keep this radial component deliberately small to avoid face warping.
+                        val zoomParallax = (zoom - 1f) * relativeDepth * depthStrength *
+                            maxOf(WIDTH, HEIGHT) * 0.10f
+                        val radialX = (fx - 0.5f) * 2f * zoomParallax
+                        val radialY = (fy - 0.5f) * 2f * zoomParallax
+                        vertices[index * 2] = left + fx * w + parallaxX + radialX
+                        vertices[index * 2 + 1] = top + fy * h + parallaxY + radialY
                     }
                 }
                 canvas.drawBitmapMesh(source, mesh, mesh, vertices, 0, null, 0, layerPaint)
