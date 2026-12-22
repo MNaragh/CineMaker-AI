@@ -128,6 +128,7 @@ fun CineMakerHome() {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("پروژه جدید", style = MaterialTheme.typography.titleLarge)
                                 Text("رسانه‌های پروژه را انتخاب کن", color = Color.LightGray)
+                                Text("در خروجی، اگر سوژه انسانی به‌خوبی تشخیص داده شود، جداسازی خودکار سوژه و نرم‌کردن پس‌زمینه نیز به‌صورت آفلاین انجام می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(onClick = { imagePicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (imageUri == null) "＋ انتخاب عکس" else "✓ عکس انتخاب شد")
                                 }
