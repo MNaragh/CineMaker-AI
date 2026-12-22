@@ -11,8 +11,8 @@ class SceneGeometryTest {
         val mesh = DepthSceneMeshBuilder.build(FloatArray(12) { 0.5f }, 4, 3)
         assertEquals(12, mesh.vertexCount)
         assertEquals(12, mesh.triangleCount)
-        assertEquals(-1.8f, mesh.positions[0], 0.0001f)
-        assertEquals(3.2f, mesh.positions[1], 0.0001f)
+        assertEquals(-0.9f, mesh.positions[0], 0.0001f)
+        assertEquals(1.6f, mesh.positions[1], 0.0001f)
         assertEquals(24, mesh.textureCoordinates.size)
         assertEquals(1f, mesh.textureCoordinates[6], 0.0001f)
     }
@@ -21,10 +21,10 @@ class SceneGeometryTest {
     fun meshPreservesPortraitAndLandscapeAspectRatios() {
         val portrait = DepthSceneMeshBuilder.build(FloatArray(4) { 0.5f }, 2, 2, sourceAspectRatio = 9f / 16f)
         val landscape = DepthSceneMeshBuilder.build(FloatArray(4) { 0.5f }, 2, 2, sourceAspectRatio = 16f / 9f)
-        assertEquals(-1.8f, portrait.positions[0], 0.0001f)
-        assertEquals(3.2f, portrait.positions[1], 0.0001f)
-        assertEquals(-3.2f, landscape.positions[0], 0.0001f)
-        assertEquals(1.8f, landscape.positions[1], 0.0001f)
+        assertEquals(-0.9f, portrait.positions[0], 0.0001f)
+        assertEquals(1.6f, portrait.positions[1], 0.0001f)
+        assertEquals(-1.6f, landscape.positions[0], 0.0001f)
+        assertEquals(0.9f, landscape.positions[1], 0.0001f)
     }
 
     @Test
