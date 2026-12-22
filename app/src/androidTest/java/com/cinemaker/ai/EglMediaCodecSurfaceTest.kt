@@ -75,6 +75,35 @@ class EglMediaCodecSurfaceTest {
                         frame * 1_000_000_000L / 30L,
                         textureRevision = frame.toLong()
                     )
+
+                    // Drain encoded output while frames are being submitted. Surface
+                    // input queues are bounded; waiting until all frames are rendered
+                    // can block eglSwapBuffers once the encoder output buffers fill.
+                    while (true) {
+                        when (val outputIndex = activeCodec.dequeueOutputBuffer(info, 0L)) {
+                            MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                            MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                                assertTrue("AVC output format changed more than once.", videoTrack < 0)
+                                videoTrack = muxer!!.addTrack(activeCodec.outputFormat)
+                                muxer!!.start()
+                                muxerStarted = true
+                            }
+                            else -> if (outputIndex >= 0) {
+                                val encoded = activeCodec.getOutputBuffer(outputIndex)
+                                if (info.size > 0 && encoded != null &&
+                                    (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                    assertTrue("Muxer was not started before encoded samples.", muxerStarted)
+                                    encoded.position(info.offset)
+                                    encoded.limit(info.offset + info.size)
+                                    muxer!!.writeSampleData(videoTrack, encoded, info)
+                                    encodedSamples++
+                                }
+                                val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                                activeCodec.releaseOutputBuffer(outputIndex, false)
+                                if (eos) endOfStream = true
+                            }
+                        }
+                    }
                 }
             } finally {
                 if (!depthBitmap.isRecycled) depthBitmap.recycle()
