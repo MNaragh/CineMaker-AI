@@ -5,7 +5,6 @@ import android.media.MediaCodec
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.media.MediaExtractor
-import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertNotNull
@@ -144,8 +143,8 @@ class EglMediaCodecSurfaceTest {
                 }
             }
             assertTrue("AVC encoder did not reach end-of-stream.", endOfStream)
-            assertTrue("Expected encoded frames from EGL Surface, got $encodedSamples.",
-                encodedSamples >= frameCount / 2)
+            assertTrue("Expected nearly all submitted frames to be encoded; got $encodedSamples of $frameCount.",
+                encodedSamples >= (frameCount * 0.90f).toInt())
             assertTrue("MP4 muxer did not start.", muxerStarted)
             muxer!!.stop()
             muxerStarted = false
@@ -165,30 +164,41 @@ class EglMediaCodecSurfaceTest {
                 assertTrue("MP4 duration is too short: ${durationMs}ms", durationMs >= 900L)
                 assertTrue("Unexpected decoded video dimensions: ${decodedWidth}x${decodedHeight}",
                     decodedWidth == width && decodedHeight == height)
-                val decodedFrame = retriever.getFrameAtTime(
-                    500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                assertNotNull("MP4 contains no decodable interior frame.", decodedFrame)
-                decodedFrame!!.let { bitmap ->
-                    try {
-                        var visible = 0
-                        val stepX = (bitmap.width / 32).coerceAtLeast(1)
-                        val stepY = (bitmap.height / 32).coerceAtLeast(1)
-                        var y = 0
-                        while (y < bitmap.height) {
-                            var x = 0
-                            while (x < bitmap.width) {
-                                val pixel = bitmap.getPixel(x, y)
-                                val luma = (299 * android.graphics.Color.red(pixel) +
-                                    587 * android.graphics.Color.green(pixel) +
-                                    114 * android.graphics.Color.blue(pixel)) / 1000
-                                if (luma > 18) visible++
-                                x += stepX
+                // Inspect multiple points in time rather than one convenient frame.
+                // This catches blank/corrupt intervals and severe framing loss.
+                for (timeUs in listOf(200_000L, 700_000L, 1_200_000L)) {
+                    val decodedFrame = retriever.getFrameAtTime(
+                        timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                    assertNotNull("MP4 has no decodable frame near " + timeUs + "us.", decodedFrame)
+                    decodedFrame!!.let { bitmap ->
+                        try {
+                            var visible = 0
+                            var sampled = 0
+                            var totalLuma = 0L
+                            val stepX = (bitmap.width / 32).coerceAtLeast(1)
+                            val stepY = (bitmap.height / 32).coerceAtLeast(1)
+                            var y = 0
+                            while (y < bitmap.height) {
+                                var x = 0
+                                while (x < bitmap.width) {
+                                    val pixel = bitmap.getPixel(x, y)
+                                    val luma = (299 * android.graphics.Color.red(pixel) +
+                                        587 * android.graphics.Color.green(pixel) +
+                                        114 * android.graphics.Color.blue(pixel)) / 1000
+                                    if (luma > 18) visible++
+                                    totalLuma += luma
+                                    sampled++
+                                    x += stepX
+                                }
+                                y += stepY
                             }
-                            y += stepY
+                            assertTrue("Decoded frame near " + timeUs + "us is mostly black: " + visible + "/" + sampled,
+                                visible > sampled / 8)
+                            assertTrue("Decoded frame near " + timeUs + "us is too dark.",
+                                totalLuma / sampled.coerceAtLeast(1) > 20L)
+                        } finally {
+                            if (!bitmap.isRecycled) bitmap.recycle()
                         }
-                        assertTrue("Decoded MP4 frame appears black.", visible > 8)
-                    } finally {
-                        if (!bitmap.isRecycled) bitmap.recycle()
                     }
                 }
             } finally {
