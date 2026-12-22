@@ -64,7 +64,7 @@ object StillImageVideoExporter {
         color = android.graphics.Color.argb(105, 0, 0, 0)
     }
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, transitionStyle: String = "Crossfade", subjectScale: Float = 1f, subjectHorizontal: Float = 0.5f, subjectBottom: Float = 0.94f, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, motionIntensity: Float = 1f, subjectOverEnvironment: Boolean = false, transitionStyle: String = "Crossfade", subjectScale: Float = 1f, subjectHorizontal: Float = 0.5f, subjectBottom: Float = 0.94f, actorMotionStyle: ActorMotionStyle = ActorMotionStyle.WALK, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
@@ -222,7 +222,7 @@ object StillImageVideoExporter {
             if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio, durationSeconds)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f), transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom) { encoded ->
+                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f), transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle) { encoded ->
                     onProgress(40 + (encoded * 58 / 100))
                 }
             }
@@ -534,7 +534,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, onProgress: (Int) -> Unit) {
+    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMotionStyle: ActorMotionStyle, onProgress: (Int) -> Unit) {
         val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -596,7 +596,7 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMeshVertices)
+                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
                             input.put(toNv12(frameBitmap, framePixels, yuvBuffer))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
@@ -793,7 +793,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float, transitionStyle: String, meshVertices: FloatArray, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMeshVertices: FloatArray) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float, transitionStyle: String, meshVertices: FloatArray, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMotionStyle: ActorMotionStyle, actorMeshVertices: FloatArray) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val scenePosition = raw * sources.size
@@ -894,7 +894,7 @@ object StillImageVideoExporter {
                 drawActorLayer(
                     canvas, paint, source, actorLayer, base, zoom, left, top,
                     subjectScale, subjectHorizontal, subjectBottom,
-                    frame.toFloat() / (total - 1).coerceAtLeast(1), alpha, actorMeshVertices
+                    layerProgress, actorMotionStyle, alpha, actorMeshVertices
                 )
             }
             paint.alpha = 255
@@ -943,6 +943,7 @@ object StillImageVideoExporter {
         subjectHorizontal: Float,
         subjectBottom: Float,
         progress: Float,
+        actorMotionStyle: ActorMotionStyle,
         alpha: Int,
         meshVertices: FloatArray
     ) {
@@ -970,7 +971,7 @@ object StillImageVideoExporter {
 
         val targetJoints = if (actor.constraints.isSafeToPlan) {
             ActorMotionPlanner.poseAt(
-                actor.rig, actor.constraints, ActorMotionStyle.WALK, progress
+                actor.rig, actor.constraints, actorMotionStyle, progress
             ).takeIf { it.isUsable }?.joints ?: actor.rig.joints
         } else actor.rig.joints
 
