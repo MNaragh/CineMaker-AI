@@ -28,12 +28,17 @@ object StillImageVideoExporter {
     private const val FPS = 30
     private const val VIDEO_MIME = "video/avc"
 
-    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot"): Uri = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList()): Uri = withContext(Dispatchers.IO) {
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
-        val bitmap = context.contentResolver.openInputStream(source).use { stream ->
-            requireNotNull(stream) { "فایل عکس باز نشد." }
-            android.graphics.BitmapFactory.decodeStream(stream) ?: throw IllegalArgumentException("فرمت عکس پشتیبانی نشد.")
+        val sceneUris = (listOf(source) + environmentSources).distinct().take(6)
+        require(sceneUris.size <= 6) { "حداکثر ۶ عکس برای هر صحنه مجاز است." }
+        val bitmaps = sceneUris.mapIndexed { index, imageUri ->
+            context.contentResolver.openInputStream(imageUri).use { stream ->
+                requireNotNull(stream) { "عکس شماره ${index + 1} باز نشد." }
+                android.graphics.BitmapFactory.decodeStream(stream)
+                    ?: throw IllegalArgumentException("خواندن عکس شماره ${index + 1} ناموفق بود.")
+            }
         }
         val name = "CineMaker_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
         val values = ContentValues().apply {
@@ -50,7 +55,7 @@ object StillImageVideoExporter {
             if (audioSource != null) tempAac = transcodeAudioToAac(context, audioSource)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmap, pfd.fileDescriptor, durationSeconds, tempAac, preset)
+                render(context, bitmaps, pfd.fileDescriptor, durationSeconds, tempAac, preset)
             }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
             uri
@@ -58,7 +63,7 @@ object StillImageVideoExporter {
             resolver.delete(uri, null, null)
             throw error
         } finally {
-            bitmap.recycle()
+            bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             tempAac?.delete()
         }
     }
@@ -215,7 +220,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmap: Bitmap, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String) {
+    private fun render(context: Context, bitmaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String) {
         val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -263,7 +268,7 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmap, frame, total, preset)
+                            drawFrame(canvas, paint, bitmaps, frame, total, preset)
                             input.put(toNv12(frameBitmap))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
@@ -366,28 +371,39 @@ object StillImageVideoExporter {
         else -> CameraMove(1.0f, 1.20f, travelX = -0.025f)
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, source: Bitmap, frame: Int, total: Int, preset: String) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, frame: Int, total: Int, preset: String) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
-        val p = if (cameraMove(preset).rapid) raw * raw * raw * (raw * (raw * 6f - 15f) + 10f) else smooth(raw)
+        val scenePosition = raw * sources.size
+        val sceneIndex = scenePosition.toInt().coerceIn(0, sources.lastIndex)
+        val local = (scenePosition - sceneIndex).coerceIn(0f, 1f)
         val move = cameraMove(preset)
-        val zoom = move.zoomStart + (move.zoomEnd - move.zoomStart) * p
-        val wave = kotlin.math.sin(raw * Math.PI).toFloat()
-        val arc = if (move.arcAmount != 0f) kotlin.math.sin(raw * Math.PI * 2.0).toFloat() else 0f
+        val p = if (move.rapid) local * local * local * (local * (local * 6f - 15f) + 10f) else smooth(local)
+        val transition = if (sceneIndex < sources.lastIndex) ((local - 0.78f) / 0.22f).coerceIn(0f, 1f) else 0f
 
-        val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
-        val w = source.width * base * zoom
-        val h = source.height * base * zoom
-        val driftX = move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f
-        val driftY = -move.travelY * HEIGHT * (p - 0.5f) * 2f
-        val left = (WIDTH - w) / 2f + driftX
-        val top = (HEIGHT - h) / 2f + driftY
+        fun drawLayer(source: Bitmap, alpha: Int) {
+            val layerPaint = Paint(paint).apply { this.alpha = alpha }
+            val zoom = move.zoomStart + (move.zoomEnd - move.zoomStart) * p
+            val wave = kotlin.math.sin(local * Math.PI).toFloat()
+            val arc = if (move.arcAmount != 0f) kotlin.math.sin(local * Math.PI * 2.0).toFloat() else 0f
+            val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
+            val w = source.width * base * zoom
+            val h = source.height * base * zoom
+            val driftX = move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f
+            val driftY = -move.travelY * HEIGHT * (p - 0.5f) * 2f
+            val left = (WIDTH - w) / 2f + driftX
+            val top = (HEIGHT - h) / 2f + driftY
+            canvas.save()
+            val roll = move.rollDegrees * wave + move.continuousRollDegrees * local
+            canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
+            canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), layerPaint)
+            canvas.restore()
+        }
 
-        canvas.save()
-        val roll = move.rollDegrees * wave + move.continuousRollDegrees * raw
-        canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
-        canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), paint)
-        canvas.restore()
+        drawLayer(sources[sceneIndex], 255)
+        if (transition > 0f && sceneIndex < sources.lastIndex) {
+            drawLayer(sources[sceneIndex + 1], (transition * 255f).toInt().coerceIn(0, 255))
+        }
 
         // Permanent creator signature: rendered into every frame before H.264 encoding.
         val signature = "# c. Majid. Naraghizadeh"
