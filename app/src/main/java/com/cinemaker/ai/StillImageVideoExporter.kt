@@ -371,10 +371,12 @@ object StillImageVideoExporter {
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 ?: error("مدت فایل MP4 قابل خواندن نیست.")
             check(duration >= expectedSeconds * 850L) { "مدت ویدئوی خروجی ناقص است." }
+            // Sample inside the visible body of the clip. The first and last frames
+            // may be intentionally black when the selected transition is Fade to Black.
             val times = listOf(
-                150L,
+                (duration / 10L).coerceAtLeast(150L),
                 (duration / 2L).coerceAtLeast(150L),
-                (duration - 150L).coerceAtLeast(150L)
+                (duration * 9L / 10L).coerceAtLeast(150L)
             ).distinct()
             var validFrames = 0
             for (time in times) {
@@ -714,7 +716,9 @@ object StillImageVideoExporter {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
                             drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMotionStyle, actorMeshVertices)
-                            if (frame == 0 || frame == total / 2 || frame == total - 1) {
+                            // Fade-to-black intentionally makes the first/last frames black.
+                            // Validate representative visible portions, not transition endpoints.
+                            if (frame == total / 10 || frame == total / 2 || frame == (total * 9) / 10) {
                                 requireVisibleImage(frameBitmap, "فریم خروجی")
                             }
                             val frameBytes = toYuv420(frameBitmap, framePixels, yuvBuffer, encoderColorFormat)
