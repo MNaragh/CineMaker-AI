@@ -78,6 +78,7 @@ object StillImageVideoExporter {
         var diagnosticStage = "اعتبارسنجی ورودی‌ها"
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
+        CameraTrajectory.validateSingleViewPreset(preset)
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
         val sceneUris = if (subjectOverEnvironment) environmentSources.distinct().take(5) else (listOf(source) + environmentSources).distinct().take(6)
         require(sceneUris.size <= 6) { "حداکثر ۶ عکس برای هر صحنه مجاز است." }
@@ -102,10 +103,21 @@ object StillImageVideoExporter {
                         ?: throw IllegalArgumentException("سوژه انسانی در عکس اصلی با اطمینان کافی تشخیص داده نشد؛ عکس واضح‌تر و با پس‌زمینه ساده‌تر انتخاب کن.")
                     val sourceRig = try {
                         val summary = ActorPoseAnalyzer(context).use { it.analyze(subjectPhoto) }
-                        ActorRigModel.from(summary)
+                        require(summary.isFullBodyUsable) {
+                            "برای جان‌بخشی سوژه، بدن باید تقریباً کامل و مفاصل اصلی قابل‌تشخیص باشند."
+                        }
+                        ActorRigModel.from(summary).also { rig ->
+                            require(rig.isReadyForArticulation) {
+                                "اسکلت تشخیص‌داده‌شده برای جان‌بخشی مفصلی کیفیت کافی ندارد."
+                            }
+                        }
                     } catch (error: Exception) {
-                        CineMakerErrorReporter.record(context, "تشخیص اسکلت سوژه برای ریگ", error, "POSE_FALLBACK")
-                        ActorRigModel.from(ActorPoseSummary(emptyList(), 0))
+                        CineMakerErrorReporter.record(context, "تشخیص اسکلت سوژه برای ریگ", error, "POSE_ANALYSIS_FAILED")
+                        throw IllegalStateException(
+                            "جان‌بخشی سوژه انجام نشد؛ خروجی با سوژه ثابت جایگزین نمی‌شود. علت: " +
+                                (error.message ?: error.javaClass.simpleName),
+                            error
+                        )
                     }
                     actorLayer = ActorAnimationLayer.create(foreground, sourceRig)
                         ?: throw IllegalArgumentException("ساخت لایه مستقل سوژه ناموفق بود.")
@@ -150,9 +162,8 @@ object StillImageVideoExporter {
                 onProgress(25)
             }
 
-            // Depth estimation is an enhancement, not a hard dependency for MP4 export.
-            // If the on-device model is unavailable or one scene cannot be processed,
-            // keep the selected images and render a stable camera-only fallback.
+            // Depth is mandatory for the advertised single-view 3D export path.
+            // A camera-only downgrade must never be presented as a successful 3D render.
             diagnosticStage = "تخمین عمق صحنه"
             try {
                 val estimator = DepthAnythingEstimator(context)
@@ -184,12 +195,14 @@ object StillImageVideoExporter {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                CineMakerErrorReporter.record(context, "تخمین عمق (ادامه با حرکت دوربین بدون عمق)", error, "DEPTH_FALLBACK")
-                // A partial set of depth maps would misalign maps with scene indices.
-                // Discard it and safely render every scene without depth displacement.
-                depthMaps.forEach { if (!it.isRecycled) it.recycle() }
-                depthMaps.clear()
-                onProgress(40)
+                CineMakerErrorReporter.record(context, "تخمین عمق صحنه", error, "DEPTH_ESTIMATION_FAILED")
+                // Never continue with a 2D camera-only result when the user requested
+                // the depth-mesh pipeline. The outer cleanup releases all partial maps.
+                throw IllegalStateException(
+                    "ساخت نقشه عمق برای رندر سه‌بعدی ناموفق بود؛ خروجی دوبعدی جایگزین ساخته نشد. علت: " +
+                        (error.message ?: error.javaClass.simpleName),
+                    error
+                )
             }
         } catch (error: Throwable) {
             CineMakerErrorReporter.record(context, diagnosticStage, error, "PRE_RENDER_FAILURE")
