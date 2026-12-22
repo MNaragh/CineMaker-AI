@@ -49,6 +49,7 @@ fun CineMakerHome() {
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var preset by remember { mutableStateOf("Epic Shot") }
     var durationSeconds by remember { mutableIntStateOf(5) }
+    var motionIntensity by remember { mutableFloatStateOf(1f) }
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var isRendering by remember { mutableStateOf(false) }
     var renderProgress by remember { mutableIntStateOf(0) }
@@ -57,8 +58,6 @@ fun CineMakerHome() {
     var depthMap by remember { mutableStateOf<Bitmap?>(null) }
     var isBuilding3d by remember { mutableStateOf(false) }
     var page by remember { mutableIntStateOf(0) }
-    var backendStatus by remember { mutableStateOf("اتصال ابری هنوز پیکربندی نشده است؛ امکانات آفلاین مستقل کار می‌کنند.") }
-    var isCheckingBackend by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -218,31 +217,6 @@ fun CineMakerHome() {
                                 color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                         }
 
-                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("اتصال هوش مصنوعی ابری", color = Gold, style = MaterialTheme.typography.titleMedium)
-                                Text(backendStatus, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                                OutlinedButton(
-                                    enabled = !isCheckingBackend,
-                                    onClick = {
-                                        isCheckingBackend = true
-                                        scope.launch {
-                                            backendStatus = try {
-                                                AiBackendClient.checkHealth()
-                                            } catch (error: Exception) {
-                                                "بررسی اتصال ناموفق بود: " + (error.message ?: "خطای نامشخص")
-                                            } finally {
-                                                isCheckingBackend = false
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (isCheckingBackend) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    else Text("بررسی اتصال سرور")
-                                }
-                            }
-                        }
                         Text("حرکت و سبک سینمایی", style = MaterialTheme.typography.titleLarge)
                         listOf("Indoor · Dolly In", "Indoor · Lateral Reveal", "Indoor · Soft Arc", "Indoor · Crane Rise", "Outdoor · Push Through", "Outdoor · Aerial Rise", "Outdoor · Tracking Shot", "Outdoor · Epic Pullback", "Dynamic · Vertical Chase", "Dynamic · Spiral Rise", "Dynamic · Rapid Orbit Chase", "Epic Shot", "Orbit 360°", "Drone Fly-In", "Earth Zoom-Out").forEach { item ->
                             val selected = preset == item
@@ -254,6 +228,22 @@ fun CineMakerHome() {
                                 }
                             }
                         }
+                        Text("شدت حرکت دوربین", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            when {
+                                motionIntensity < 0.8f -> "حرکت آرام و ملایم"
+                                motionIntensity > 1.2f -> "حرکت پرانرژی و چشمگیر"
+                                else -> "حرکت متعادل سینمایی"
+                            },
+                            color = Gold,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = motionIntensity,
+                            onValueChange = { motionIntensity = it },
+                            valueRange = 0.5f..1.5f,
+                            steps = 3
+                        )
                         Text("مدت ویدئو", style = MaterialTheme.typography.titleLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             listOf(5, 10, 15, 20, 30).forEach { seconds ->
@@ -279,7 +269,8 @@ fun CineMakerHome() {
                                         try {
                                             resultUri = StillImageVideoExporter.export(
                                                 context, selectedImage, durationSeconds, audioUri, preset,
-                                                environmentUris, environmentVideoUri
+                                                environmentUris, environmentVideoUri,
+                                                motionIntensity = motionIntensity
                                             ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
