@@ -228,7 +228,7 @@ object StillImageVideoExporter {
             }
             // Mandatory quality gate: do not publish a black, truncated, or unreadable MP4.
             diagnosticStage = "اعتبارسنجی و بازخوانی MP4 نهایی"
-            verifyMp4Output(context, uri, durationSeconds)
+            verifyMp4Output(context, uri, durationSeconds, expectAudio = tempAac != null)
             val publishedRows = resolver.update(
                 uri,
                 ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
@@ -356,7 +356,7 @@ object StillImageVideoExporter {
     }
 
     /** Decode the saved MP4 and reject black or truncated output before publishing it. */
-    private fun verifyMp4Output(context: Context, uri: Uri, expectedSeconds: Int) {
+    private fun verifyMp4Output(context: Context, uri: Uri, expectedSeconds: Int, expectAudio: Boolean) {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
@@ -421,6 +421,34 @@ object StillImageVideoExporter {
         } catch (e: Exception) {
             throw IllegalStateException("اعتبارسنجی نهایی ویدئو ناموفق بود: " + (e.message ?: "خطای رمزگشایی MP4"), e)
         } finally { try { retriever.release() } catch (_: Exception) {} }
+
+        if (expectAudio) {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, uri, null)
+                val audioTrack = (0 until extractor.trackCount).firstOrNull { index ->
+                    extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
+                        ?.startsWith("audio/") == true
+                }
+                check(audioTrack != null) {
+                    "کنترل کیفیت رد شد: صدای انتخاب‌شده در فایل MP4 نهایی وجود ندارد."
+                }
+                val audioFormat = extractor.getTrackFormat(audioTrack!!)
+                val audioDurationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                    audioFormat.getLong(MediaFormat.KEY_DURATION)
+                } else 0L
+                check(audioDurationUs <= 0L || audioDurationUs >= expectedSeconds * 750_000L) {
+                    "مدت ترک صوتی MP4 کوتاه‌تر از حد انتظار است."
+                }
+            } catch (e: Exception) {
+                throw IllegalStateException(
+                    "اعتبارسنجی ترک صوتی MP4 ناموفق بود: " +
+                        (e.message ?: "ترک صوتی قابل خواندن نیست."), e
+                )
+            } finally {
+                try { extractor.release() } catch (_: Exception) {}
+            }
+        }
     }
     /** Decode large phone photos at a bounded size to keep multi-photo projects within mobile memory limits. */
     private fun decodeSceneBitmap(context: Context, uri: Uri, index: Int): Bitmap {
