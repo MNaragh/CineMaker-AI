@@ -102,7 +102,7 @@ private class DepthMeshRenderer(
                 val luminance = ((pixel shr 24) and 0xFF).let { alpha ->
                     if (alpha > 0) alpha else ((pixel shr 16) and 0xFF)
                 } / 255f
-                val relief = (luminance - 0.5f) * 0.72f
+                val relief = (luminance - 0.5f) * 0.22f
                 vertices[v++] = fx * 2f - 1f
                 vertices[v++] = (1f - fy * 2f) * aspect
                 vertices[v++] = relief
@@ -155,10 +155,10 @@ private class DepthMeshRenderer(
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         angle += 0.22f
         val radians = Math.toRadians(angle.toDouble())
-        val cameraX = sin(radians).toFloat() * 0.42f
+        val cameraX = sin(radians).toFloat() * 0.18f
         Matrix.setLookAtM(view, 0, cameraX, 0.12f, 3.25f, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.setIdentityM(model, 0)
-        Matrix.rotateM(model, 0, sin(radians).toFloat() * 13f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, sin(radians).toFloat() * 6f, 0f, 1f, 0f)
         Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
 
