@@ -13,6 +13,14 @@ internal data class CameraPose(
 internal enum class CameraPath { ORBIT_360, DOLLY_IN, DRONE_FLY_IN, EPIC_ARC }
 
 internal object CameraTrajectory {
+    /** Maps the app's public preset labels to the world-space 3D camera paths. */
+    fun pathForPreset(preset: String): CameraPath = when (preset.trim().lowercase()) {
+        "orbit 360°", "orbit 360", "dynamic · orbit chase", "dynamic · rapid orbit chase", "cinematic · orbit arc" -> CameraPath.ORBIT_360
+        "drone fly-in", "dynamic · drone chase", "dynamic · vertical chase", "aerial · vertical pullback", "dynamic · jib reveal" -> CameraPath.DRONE_FLY_IN
+        "outdoor · epic pullback", "earth zoom-out", "reverse dolly", "cinematic · dolly zoom" -> CameraPath.DOLLY_IN
+        else -> CameraPath.EPIC_ARC
+    }
+
     fun sample(path: CameraPath, progress: Float): CameraPose {
         require(progress.isFinite()) { "Camera progress must be finite." }
         val t = progress.coerceIn(0f, 1f)
