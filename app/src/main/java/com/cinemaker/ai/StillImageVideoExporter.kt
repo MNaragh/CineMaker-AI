@@ -719,7 +719,14 @@ object StillImageVideoExporter {
                             // Fade-to-black intentionally makes the first/last frames black.
                             // Validate representative visible portions, not transition endpoints.
                             if (frame == total / 10 || frame == total / 2 || frame == (total * 9) / 10) {
-                                requireVisibleImage(frameBitmap, "فریم خروجی")
+                                try {
+                                    requireVisibleImage(frameBitmap, "فریم خروجی")
+                                } catch (renderError: IllegalStateException) {
+                                    // Recover from a failed mesh/camera draw before sending a black
+                                    // frame to the encoder. The decoded source was validated earlier.
+                                    drawEmergencyFrame(canvas, bitmaps, frame, total)
+                                    requireVisibleImage(frameBitmap, "فریم بازیابی‌شده")
+                                }
                             }
                             val frameBytes = toYuv420(frameBitmap, framePixels, yuvBuffer, encoderColorFormat)
                             check(input.remaining() >= frameBytes.size) {
@@ -748,9 +755,14 @@ object StillImageVideoExporter {
                         }
                         outputIndex >= 0 -> {
                             val output = encoder.getOutputBuffer(outputIndex)
-                            if (info.size > 0 && output != null) {
-                                check(started) { "فرمت ویدئو آماده نشد." }
-                                if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) videoSamples++
+                            if (info.size > 0 && output != null &&
+                                (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
+                            ) {
+                                check(started && videoTrack >= 0) { "فرمت ویدئو آماده نشد." }
+                                check(info.offset >= 0 && info.size >= 0 &&
+                                    info.offset.toLong() + info.size.toLong() <= output.capacity().toLong()
+                                ) { "بافر خروجی انکودر محدوده معتبر ندارد." }
+                                videoSamples++
                                 output.position(info.offset)
                                 output.limit(info.offset + info.size)
                                 muxer.writeSampleData(videoTrack, output, info)
@@ -1143,7 +1155,39 @@ object StillImageVideoExporter {
         canvas.drawBitmapMesh(subject, 32, 32, vertices, 0, null, 0, paint)
     }
 
+    /**
+     * Last-resort visible-frame recovery. It deliberately bypasses depth mesh, camera
+     * transforms, vignette and color grading so a rendering defect cannot encode black.
+     */
+    private fun drawEmergencyFrame(canvas: Canvas, sources: List<Bitmap>, frame: Int, total: Int) {
+        require(sources.isNotEmpty()) { "هیچ تصویر مبنایی برای بازیابی فریم وجود ندارد." }
+        val progress = frame.toFloat() / (total - 1).coerceAtLeast(1)
+        val index = (progress * sources.size).toInt().coerceIn(0, sources.lastIndex)
+        val source = sources[index]
+        check(!source.isRecycled && source.width > 1 && source.height > 1) {
+            "تصویر مبنا برای بازیابی فریم معتبر نیست."
+        }
+        canvas.drawColor(android.graphics.Color.BLACK)
+        val scale = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
+        val drawWidth = source.width * scale
+        val drawHeight = source.height * scale
+        val destination = android.graphics.RectF(
+            (WIDTH - drawWidth) / 2f,
+            (HEIGHT - drawHeight) / 2f,
+            (WIDTH + drawWidth) / 2f,
+            (HEIGHT + drawHeight) / 2f
+        )
+        canvas.drawBitmap(
+            source, null, destination,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+    }
+
     private fun toYuv420(bitmap: Bitmap, pixels: IntArray, bytes: ByteArray, colorFormat: Int): ByteArray {
+        require(
+            colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar ||
+                colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
+        ) { "چیدمان رنگ ورودی انکودر پشتیبانی نمی‌شود." }
         val width = bitmap.width
         val height = bitmap.height
         require(width % 2 == 0 && height % 2 == 0) { "ابعاد فریم برای کدگذاری YUV420 باید زوج باشد." }
