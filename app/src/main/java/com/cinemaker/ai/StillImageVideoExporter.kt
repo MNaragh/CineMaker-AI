@@ -456,8 +456,13 @@ object StillImageVideoExporter {
             val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
             val w = source.width * base * zoom
             val h = source.height * base * zoom
-            val driftX = move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f
-            val driftY = -move.travelY * HEIGHT * (p - 0.5f) * 2f
+            val requestedX = move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f
+            val requestedY = -move.travelY * HEIGHT * (p - 0.5f) * 2f
+            // Keep every camera move inside the image crop so no black edges flash into the MP4.
+            val safeX = ((w - WIDTH) / 2f - 6f).coerceAtLeast(0f)
+            val safeY = ((h - HEIGHT) / 2f - 6f).coerceAtLeast(0f)
+            val driftX = requestedX.coerceIn(-safeX, safeX)
+            val driftY = requestedY.coerceIn(-safeY, safeY)
             val left = (WIDTH - w) / 2f + driftX
             val top = (HEIGHT - h) / 2f + driftY
             canvas.save()
