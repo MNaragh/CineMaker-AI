@@ -44,6 +44,22 @@ class VolumetricMeshTest {
         }
     }
 
+
+    @Test
+    fun rejectsClosedMeshWithInconsistentTriangleWinding() {
+        val flippedFace = cube(intArrayOf(
+            0, 1, 2, 0, 3, 2,
+            4, 5, 6, 4, 6, 7,
+            0, 1, 5, 0, 5, 4,
+            3, 7, 6, 3, 6, 2,
+            0, 4, 7, 0, 7, 3,
+            1, 2, 6, 1, 6, 5
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            flippedFace.validate(requireClosedSurface = true)
+        }
+    }
+
     @Test
     fun rejectsNonFiniteWorldCoordinates() {
         val mesh = cube().copy(positions = cube().positions.copyOf().also { it[0] = Float.NaN })

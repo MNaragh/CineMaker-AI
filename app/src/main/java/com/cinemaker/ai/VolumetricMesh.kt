@@ -31,7 +31,8 @@ internal data class VolumetricMesh(
             "UV coordinates must contain one finite pair per vertex."
         }
 
-        val edges = HashMap<Long, Int>()
+        val edgeCounts = HashMap<Long, Int>()
+        val edgeOrientation = HashMap<Long, Int>()
         for (triangle in 0 until triangleCount) {
             val offset = triangle * 3
             val a = triangleIndices[offset]
@@ -57,13 +58,16 @@ internal data class VolumetricMesh(
             require(ab > 1e-12f && bc > 1e-12f && ca > 1e-12f && areaSquared > 1e-12f) {
                 "Triangle $triangle is degenerate."
             }
-            addEdge(edges, a, b)
-            addEdge(edges, b, c)
-            addEdge(edges, c, a)
+            addEdge(edgeCounts, edgeOrientation, a, b)
+            addEdge(edgeCounts, edgeOrientation, b, c)
+            addEdge(edgeCounts, edgeOrientation, c, a)
         }
         if (requireClosedSurface) {
-            require(edges.values.all { it == 2 }) {
+            require(edgeCounts.values.all { it == 2 }) {
                 "Volumetric surface is not closed: every undirected edge must belong to exactly two triangles."
+            }
+            require(edgeOrientation.values.all { it == 0 }) {
+                "Volumetric surface has inconsistent winding: shared edges must be traversed in opposite directions."
             }
         }
     }
@@ -75,10 +79,16 @@ internal data class VolumetricMesh(
         return dx * dx + dy * dy + dz * dz
     }
 
-    private fun addEdge(edges: MutableMap<Long, Int>, from: Int, to: Int) {
+    private fun addEdge(
+        counts: MutableMap<Long, Int>,
+        orientation: MutableMap<Long, Int>,
+        from: Int,
+        to: Int
+    ) {
         val low = minOf(from, to)
         val high = maxOf(from, to)
         val key = (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
-        edges[key] = (edges[key] ?: 0) + 1
+        counts[key] = (counts[key] ?: 0) + 1
+        orientation[key] = (orientation[key] ?: 0) + if (from == low) 1 else -1
     }
 }
