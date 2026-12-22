@@ -94,12 +94,16 @@ object StillImageVideoExporter {
                                 bitmaps[index] = enhanced
                                 if (!original.isRecycled) original.recycle()
                             }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (_: Exception) {
                             // Keep the original frame; segmentation is an enhancement, not a hard dependency.
                         }
                         onProgress(15 + ((index + 1) * 10 / bitmaps.size))
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 onProgress(25)
             }
