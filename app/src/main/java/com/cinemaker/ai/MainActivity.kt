@@ -74,6 +74,7 @@ fun CineMakerHome() {
     var isBuilding3d by remember { mutableStateOf(false) }
     var page by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    var errorReportText by remember { mutableStateOf(CineMakerErrorReporter.latestText(context)) }
     val scope = rememberCoroutineScope()
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
@@ -201,7 +202,9 @@ fun CineMakerHome() {
                                                         "تشخیص بدن ضعیف بود (${summary.visiblePointCount} نقطهٔ قابل‌اعتماد). عکس واضح‌تر و تمام‌قد با دست‌وپاهای قابل‌مشاهده انتخاب کن."
                                                 }
                                             } catch (error: Exception) {
-                                                poseNotice = "تحلیل اسکلت ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                                val report = CineMakerErrorReporter.record(context, "تحلیل اسکلت سوژه", error, "POSE_ANALYSIS_FAILURE")
+                                                errorReportText = report.asText()
+                                                poseNotice = "تحلیل اسکلت ناموفق بود: " + report.userMessage + " | شناسه گزارش: " + report.id
                                             } finally {
                                                 actorBitmap?.let { if (!it.isRecycled) it.recycle() }
                                                 isAnalyzingPose = false
@@ -513,7 +516,9 @@ fun CineMakerHome() {
                                             ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
-                                            notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                            val report = CineMakerErrorReporter.record(context, "ساخت و ذخیره ویدئو", error, "UI_EXPORT_FAILURE")
+                                            errorReportText = report.asText()
+                                            notice = "ساخت ویدئو ناموفق بود: " + report.userMessage + " | شناسه گزارش: " + report.id
                                         } finally { isRendering = false }
                                     }
                                 }
@@ -532,6 +537,32 @@ fun CineMakerHome() {
                             Text("پیشرفت ساخت: $renderProgress٪", color = Gold, style = MaterialTheme.typography.bodySmall)
                         }
                         Text(notice, color = Gold)
+                        errorReportText?.let { report ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F0)),
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("گزارش خطای اخیر", color = Color(0xFF9B2525), style = MaterialTheme.typography.titleSmall)
+                                    Text(report.lineSequence().take(7).joinToString("\n"), color = Color(0xFF572D2D), style = MaterialTheme.typography.bodySmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = {
+                                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CineMaker error report", report))
+                                            notice = "گزارش خطا کپی شد."
+                                        }) { Text("کپی گزارش کامل") }
+                                        OutlinedButton(onClick = {
+                                            val share = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_SUBJECT, "CineMaker AI error report")
+                                                putExtra(Intent.EXTRA_TEXT, report)
+                                            }
+                                            context.startActivity(Intent.createChooser(share, "ارسال گزارش خطا"))
+                                        }) { Text("اشتراک‌گذاری") }
+                                    }
+                                }
+                            }
+                        }
                         resultUri?.let { uri ->
                             OutlinedButton(onClick = {
                                 val intent = Intent(Intent.ACTION_VIEW).apply {
