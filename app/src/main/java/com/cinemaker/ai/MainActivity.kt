@@ -52,6 +52,9 @@ fun CineMakerHome() {
     var durationSeconds by remember { mutableIntStateOf(5) }
     var motionIntensity by remember { mutableFloatStateOf(1f) }
     var transitionStyle by remember { mutableStateOf("Crossfade") }
+    var subjectScale by remember { mutableFloatStateOf(1f) }
+    var subjectHorizontal by remember { mutableFloatStateOf(0.5f) }
+    var subjectBottom by remember { mutableFloatStateOf(0.94f) }
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var isRendering by remember { mutableStateOf(false) }
     var renderProgress by remember { mutableIntStateOf(0) }
@@ -149,6 +152,12 @@ fun CineMakerHome() {
                                 }
                                 if (useSubjectAsActor) {
                                     Text("سوژه با جداسازی آفلاین روی محیط‌ها ترکیب می‌شود. جای‌گذاری و حرکت دوربین شبیه‌سازی می‌شود؛ حرکت مستقل بدن و چهره هنوز وجود ندارد.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                    Text("اندازه سوژه", style = MaterialTheme.typography.titleSmall)
+                                    Slider(value = subjectScale, onValueChange = { subjectScale = it }, valueRange = 0.65f..1.25f)
+                                    Text("جایگاه افقی سوژه", style = MaterialTheme.typography.titleSmall)
+                                    Slider(value = subjectHorizontal, onValueChange = { subjectHorizontal = it }, valueRange = 0.2f..0.8f)
+                                    Text("جایگاه عمودی سوژه", style = MaterialTheme.typography.titleSmall)
+                                    Slider(value = subjectBottom, onValueChange = { subjectBottom = it }, valueRange = 0.65f..0.98f)
                                 } else if (environmentUris.isNotEmpty()) {
                                     Text("عکس‌ها به‌ترتیب انتخاب، به‌صورت سکانس‌های متحرک با گذار نرم وارد MP4 می‌شوند.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                 }
@@ -308,7 +317,10 @@ fun CineMakerHome() {
                                                 environmentUris, environmentVideoUri,
                                                 motionIntensity = motionIntensity,
                                                 subjectOverEnvironment = useSubjectAsActor,
-                                                transitionStyle = transitionStyle
+                                                transitionStyle = transitionStyle,
+                                                subjectScale = subjectScale,
+                                                subjectHorizontal = subjectHorizontal,
+                                                subjectBottom = subjectBottom
                                             ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
