@@ -60,6 +60,19 @@ class VolumetricMeshTest {
         }
     }
 
+
+    @Test
+    fun rejectsConsistentlyInwardFacingClosedMesh() {
+        val outward = cube()
+        val inward = outward.copy(
+            triangleIndices = outward.triangleIndices.toList()
+                .chunked(3).flatMap { listOf(it[0], it[2], it[1]) }.toIntArray()
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            inward.validate(requireClosedSurface = true)
+        }
+    }
+
     @Test
     fun rejectsNonFiniteWorldCoordinates() {
         val mesh = cube().copy(positions = cube().positions.copyOf().also { it[0] = Float.NaN })
