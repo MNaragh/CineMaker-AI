@@ -112,7 +112,9 @@ class EglOffscreenRenderer(
     internal fun renderVolumetricMesh(
         mesh: VolumetricMesh,
         presentationTimeNs: Long,
-        rotationDegrees: Float = 0f
+        rotationDegrees: Float = 0f,
+        texture: Bitmap? = null,
+        textureRevision: Long = 0L
     ) {
         check(!closed) { "Renderer is closed." }
         require(presentationTimeNs >= 0L) { "Presentation timestamp cannot be negative." }
@@ -120,7 +122,34 @@ class EglOffscreenRenderer(
         require(mesh.vertexCount <= 65536) { "Volumetric mesh exceeds GLES2 index capacity." }
         checkEgl(EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context), "eglMakeCurrent")
 
-        val requiredVertexFloats = mesh.vertexCount * 6
+        val useTexture = texture != null && mesh.uvs != null
+        if (useTexture) {
+            require(!requireNotNull(texture).isRecycled) { "Volumetric material texture is recycled." }
+            require(requireNotNull(texture).width > 0 && requireNotNull(texture).height > 0) {
+                "Volumetric material texture is empty."
+            }
+            if (texturedProgram == 0) initializeTexturedProgram()
+            if (textureId == 0) {
+                val ids = IntArray(1)
+                GLES20.glGenTextures(1, ids, 0)
+                textureId = ids[0]
+                check(textureId != 0) { "Unable to allocate volumetric material texture." }
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            if (uploadedTexture !== texture || uploadedTextureRevision != textureRevision) {
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, requireNotNull(texture), 0)
+                uploadedTexture = texture
+                uploadedTextureRevision = textureRevision
+            }
+        }
+
+        val floatsPerVertex = if (useTexture) 5 else 6
+        val requiredVertexFloats = mesh.vertexCount * floatsPerVertex
         if (volumeVertexBuffer == null || volumeVertexCapacity < requiredVertexFloats) {
             volumeVertexCapacity = requiredVertexFloats
             volumeVertexBuffer = ByteBuffer.allocateDirect(volumeVertexCapacity * 4)
@@ -132,11 +161,16 @@ class EglOffscreenRenderer(
             interleaved.put(mesh.positions[offset])
             interleaved.put(mesh.positions[offset + 1])
             interleaved.put(mesh.positions[offset + 2])
-            // Neutral warm material tint until reconstructed scene materials
-            // are connected to this renderer's material/texture interface.
-            interleaved.put(0.92f)
-            interleaved.put(0.68f)
-            interleaved.put(0.34f)
+            if (useTexture) {
+                val uvOffset = vertex * 2
+                interleaved.put(requireNotNull(mesh.uvs)[uvOffset])
+                interleaved.put(requireNotNull(mesh.uvs)[uvOffset + 1])
+            } else {
+                // Neutral warm material tint when no reconstructed UV material exists.
+                interleaved.put(0.92f)
+                interleaved.put(0.68f)
+                interleaved.put(0.34f)
+            }
         }
         interleaved.position(0)
         if (volumeIndexBuffer == null || volumeIndexCapacity < mesh.triangleIndices.size) {
@@ -161,17 +195,40 @@ class EglOffscreenRenderer(
         val model = Matrix4.multiply(Matrix4.rotationY(rotationDegrees), Matrix4.rotationX(-8f))
         val mvp = Matrix4.multiply(Matrix4.multiply(projection, view), model)
 
-        GLES20.glUseProgram(program)
-        GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
-        GLES20.glEnableVertexAttribArray(positionLocation)
-        GLES20.glEnableVertexAttribArray(colorLocation)
-        interleaved.position(0)
-        GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
-        interleaved.position(3)
-        GLES20.glVertexAttribPointer(colorLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
-        GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.triangleIndices.size, GLES20.GL_UNSIGNED_SHORT, indices)
-        GLES20.glDisableVertexAttribArray(positionLocation)
-        GLES20.glDisableVertexAttribArray(colorLocation)
+        if (useTexture) {
+            val position = GLES20.glGetAttribLocation(texturedProgram, "aPosition")
+            val uv = GLES20.glGetAttribLocation(texturedProgram, "aTexCoord")
+            val matrix = GLES20.glGetUniformLocation(texturedProgram, "uMvp")
+            val sampler = GLES20.glGetUniformLocation(texturedProgram, "uTexture")
+            check(position >= 0 && uv >= 0 && matrix >= 0 && sampler >= 0) {
+                "Volumetric texture shader inputs are unavailable."
+            }
+            GLES20.glUseProgram(texturedProgram)
+            GLES20.glUniformMatrix4fv(matrix, 1, false, mvp, 0)
+            GLES20.glUniform1i(sampler, 0)
+            GLES20.glEnableVertexAttribArray(position)
+            GLES20.glEnableVertexAttribArray(uv)
+            interleaved.position(0)
+            GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, 20, interleaved)
+            interleaved.position(3)
+            GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 20, interleaved)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.triangleIndices.size, GLES20.GL_UNSIGNED_SHORT, indices)
+            GLES20.glDisableVertexAttribArray(position)
+            GLES20.glDisableVertexAttribArray(uv)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        } else {
+            GLES20.glUseProgram(program)
+            GLES20.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+            GLES20.glEnableVertexAttribArray(positionLocation)
+            GLES20.glEnableVertexAttribArray(colorLocation)
+            interleaved.position(0)
+            GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
+            interleaved.position(3)
+            GLES20.glVertexAttribPointer(colorLocation, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, interleaved)
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.triangleIndices.size, GLES20.GL_UNSIGNED_SHORT, indices)
+            GLES20.glDisableVertexAttribArray(positionLocation)
+            GLES20.glDisableVertexAttribArray(colorLocation)
+        }
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glUseProgram(0)
 
