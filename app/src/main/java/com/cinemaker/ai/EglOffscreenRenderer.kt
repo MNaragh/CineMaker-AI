@@ -41,8 +41,8 @@ class EglOffscreenRenderer(
     init {
         require(width > 0 && height > 0) { "Render dimensions must be positive." }
         require(encoderInputSurface.isValid) { "MediaCodec input Surface is not valid." }
-        initializeEgl()
         try {
+            initializeEgl()
             initializeGl()
         } catch (failure: Throwable) {
             close()
@@ -189,13 +189,21 @@ class EglOffscreenRenderer(
         if (closed) return
         closed = true
         if (display != EGL14.EGL_NO_DISPLAY) {
+            // GL objects must be deleted while their owning context is current.
             if (context != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)
+                if (program != 0) GLES20.glDeleteProgram(program)
             }
-            if (program != 0) GLES20.glDeleteProgram(program)
+            // Unbind before destroying the EGL surface/context to avoid leaving a
+            // destroyed surface current on drivers with strict EGL validation.
+            EGL14.eglMakeCurrent(
+                display,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_CONTEXT
+            )
             if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface)
             if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
-            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             EGL14.eglTerminate(display)
         }
         vertexBuffer = null
