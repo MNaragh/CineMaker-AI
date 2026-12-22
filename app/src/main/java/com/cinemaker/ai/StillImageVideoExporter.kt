@@ -623,6 +623,15 @@ object StillImageVideoExporter {
             } catch (_: Exception) {
                 continue
             }
+            val videoCapabilities = try {
+                capabilities.videoCapabilities
+            } catch (_: Exception) {
+                continue
+            }
+            // Reject codecs that advertise AVC but cannot actually accept our fixed
+            // portrait size/rate. This avoids selecting a nominally compatible encoder
+            // that fails only after configuration or emits malformed output.
+            if (!videoCapabilities.areSizeAndRateSupported(WIDTH, HEIGHT, FPS.toDouble())) continue
             val formats = capabilities.colorFormats.toSet()
             if (MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar in formats) {
                 candidates += Triple(info, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar, 0)
