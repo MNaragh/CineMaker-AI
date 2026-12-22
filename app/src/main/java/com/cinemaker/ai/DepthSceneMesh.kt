@@ -24,13 +24,17 @@ internal object DepthSceneMeshBuilder {
         columns: Int,
         rows: Int,
         depthScale: Float = 0.65f,
-        discontinuityThreshold: Float = 0.22f
+        discontinuityThreshold: Float = 0.22f,
+        sourceAspectRatio: Float = 9f / 16f
     ): DepthSceneMesh {
         require(columns >= 2 && rows >= 2) { "Depth map must be at least 2x2." }
         require(depth.size == columns * rows) { "Depth map dimensions do not match its samples." }
         require(depthScale.isFinite() && depthScale >= 0f) { "Depth scale must be finite and non-negative." }
         require(discontinuityThreshold.isFinite() && discontinuityThreshold >= 0f) {
             "Depth discontinuity threshold must be finite and non-negative."
+        }
+        require(sourceAspectRatio.isFinite() && sourceAspectRatio > 0f) {
+            "Source aspect ratio must be finite and positive."
         }
         require(depth.all { it.isFinite() }) { "Depth map contains non-finite samples." }
 
@@ -40,8 +44,12 @@ internal object DepthSceneMeshBuilder {
             val i = y * columns + x
             val normalizedDepth = depth[i].coerceIn(0f, 1f)
             val offset = i * 3
-            positions[offset] = x.toFloat() / (columns - 1) * 2f - 1f
-            positions[offset + 1] = 1f - y.toFloat() / (rows - 1) * 2f
+            // Keep the source image's physical proportions in the 3D plane.
+            // Portrait images use a narrow X span; landscape images expand X.
+            val planeWidth = if (sourceAspectRatio <= 1f) sourceAspectRatio else 1f
+            val planeHeight = if (sourceAspectRatio <= 1f) 1f else 1f / sourceAspectRatio
+            positions[offset] = (x.toFloat() / (columns - 1) * 2f - 1f) * planeWidth
+            positions[offset + 1] = (1f - y.toFloat() / (rows - 1) * 2f) * planeHeight
             positions[offset + 2] = (normalizedDepth - 0.5f) * depthScale
             val uvOffset = i * 2
             textureCoordinates[uvOffset] = x.toFloat() / (columns - 1)
