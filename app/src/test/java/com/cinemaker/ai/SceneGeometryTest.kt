@@ -46,6 +46,14 @@ class SceneGeometryTest {
     }
 
     @Test
+    fun publicCinematicPresetsResolveToStableWorldCameraPaths() {
+        assertEquals(CameraPath.ORBIT_360, CameraTrajectory.pathForPreset("Orbit 360°"))
+        assertEquals(CameraPath.DRONE_FLY_IN, CameraTrajectory.pathForPreset("Drone Fly-In"))
+        assertEquals(CameraPath.DOLLY_IN, CameraTrajectory.pathForPreset("Earth Zoom-Out"))
+        assertEquals(CameraPath.EPIC_ARC, CameraTrajectory.pathForPreset("Epic Shot"))
+    }
+
+    @Test
     fun orbitCameraMovesAroundWorldOriginAndClosesLoop() {
         val start = CameraTrajectory.sample(CameraPath.ORBIT_360, 0f)
         val middle = CameraTrajectory.sample(CameraPath.ORBIT_360, 0.25f)
