@@ -33,12 +33,14 @@ object StillImageVideoExporter {
         require(Build.VERSION.SDK_INT >= 29) { "ذخیره مستقیم در گالری به اندروید ۱۰ یا بالاتر نیاز دارد." }
         val sceneUris = (listOf(source) + environmentSources).distinct().take(6)
         require(sceneUris.size <= 6) { "حداکثر ۶ عکس برای هر صحنه مجاز است." }
-        val bitmaps = sceneUris.mapIndexed { index, imageUri ->
-            context.contentResolver.openInputStream(imageUri).use { stream ->
-                requireNotNull(stream) { "عکس شماره ${index + 1} باز نشد." }
-                android.graphics.BitmapFactory.decodeStream(stream)
-                    ?: throw IllegalArgumentException("خواندن عکس شماره ${index + 1} ناموفق بود.")
+        val bitmaps = mutableListOf<Bitmap>()
+        try {
+            sceneUris.forEachIndexed { index, imageUri ->
+                bitmaps += decodeSceneBitmap(context, imageUri, index + 1)
             }
+        } catch (error: Throwable) {
+            bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+            throw error
         }
         val name = "CineMaker_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
         val values = ContentValues().apply {
@@ -65,6 +67,27 @@ object StillImageVideoExporter {
         } finally {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             tempAac?.delete()
+        }
+    }
+
+    /** Decode large phone photos at a bounded size to keep multi-photo projects within mobile memory limits. */
+    private fun decodeSceneBitmap(context: Context, uri: Uri, index: Int): Bitmap {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri).use { stream ->
+            requireNotNull(stream) { "عکس شماره $index باز نشد." }
+            android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "ابعاد عکس شماره $index قابل خواندن نیست." }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1920) sample *= 2
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return context.contentResolver.openInputStream(uri).use { stream ->
+            requireNotNull(stream) { "عکس شماره $index باز نشد." }
+            android.graphics.BitmapFactory.decodeStream(stream, null, options)
+                ?: throw IllegalArgumentException("خواندن عکس شماره $index ناموفق بود.")
         }
     }
 
