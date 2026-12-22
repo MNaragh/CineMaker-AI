@@ -60,6 +60,7 @@ fun CineMakerHome() {
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var poseNotice by remember { mutableStateOf<String?>(null) }
     var posePoints by remember { mutableStateOf<List<ActorPosePoint>>(emptyList()) }
+    var actorRig by remember { mutableStateOf<ActorRigModel?>(null) }
     var poseAspectRatio by remember { mutableFloatStateOf(0.75f) }
     var isAnalyzingPose by remember { mutableStateOf(false) }
     var isRendering by remember { mutableStateOf(false) }
@@ -75,6 +76,7 @@ fun CineMakerHome() {
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         imageUri = it
         posePoints = emptyList()
+        actorRig = null
         poseNotice = null
         if (it != null) {
             notice = "عکس انتخاب شد."
@@ -174,6 +176,8 @@ fun CineMakerHome() {
                                                     ActorPoseAnalyzer(context).use { it.analyze(requireNotNull(actorBitmap)) }
                                                 }
                                                 posePoints = summary.points
+                                                val rig = ActorRigModel.from(summary)
+                                                actorRig = rig
                                                 poseNotice = when {
                                                     summary.isFullBodyUsable ->
                                                         "نقشهٔ تمام‌قد مناسب برای مرحلهٔ ریگ شناسایی شد: ${summary.fullBodyVisibleCount} از ۱۲ مفصل اصلی بدن قابل‌اعتماد است. این هنوز انیمیشن نیست؛ دادهٔ پایه برای ساخت حرکت است."
@@ -201,6 +205,18 @@ fun CineMakerHome() {
                                 if (posePoints.isNotEmpty()) {
                                     Text("نقشهٔ مفاصل شناسایی‌شده", color = Gold, style = MaterialTheme.typography.titleSmall)
                                     PoseSkeletonPreview(points = posePoints, aspectRatio = poseAspectRatio)
+                                    actorRig?.let { rig ->
+                                        Text(
+                                            if (rig.isReadyForArticulation) "ریگ هندسی اولیه آماده است؛ ${rig.bones.count { it.usable }} قطعهٔ مفصلی قابل‌اعتماد شناسایی شد." else "ریگ هندسی هنوز برای حرکت ایمن آماده نیست؛ نقاط مفصلی بیشتری باید با اطمینان تشخیص داده شوند.",
+                                            color = if (rig.isReadyForArticulation) Gold else Color.LightGray,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Text(
+                                            "نسبت‌های تصویری: عرض شانه ${"%.2f".format(rig.shoulderWidth)} | تنه ${"%.2f".format(rig.torsoLength)} | پای چپ ${"%.2f".format(rig.leftLegLength)} | پای راست ${"%.2f".format(rig.rightLegLength)}",
+                                            color = Color.LightGray,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
                                 }
                                 OutlinedButton(onClick = { environmentPicker.launch("image/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (environmentUris.isEmpty()) "＋ افزودن چند عکس از محیط (حداکثر ۵ عکس)" else "✓ ${environmentUris.size} عکس محیط انتخاب شد")
