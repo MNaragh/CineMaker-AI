@@ -61,7 +61,9 @@ fun CineMakerHome() {
     var poseNotice by remember { mutableStateOf<String?>(null) }
     var posePoints by remember { mutableStateOf<List<ActorPosePoint>>(emptyList()) }
     var actorRig by remember { mutableStateOf<ActorRigModel?>(null) }
-    var motionConstraints by remember { mutableStateOf<ActorMotionConstraints?>(null) }\n    var motionStyle by remember { mutableStateOf(ActorMotionStyle.WALK) }\n    var motionPreviewProgress by remember { mutableFloatStateOf(0.25f) }
+    var motionConstraints by remember { mutableStateOf<ActorMotionConstraints?>(null) }
+    var motionStyle by remember { mutableStateOf(ActorMotionStyle.WALK) }
+    var motionPreviewProgress by remember { mutableFloatStateOf(0.25f) }
     var poseAspectRatio by remember { mutableFloatStateOf(0.75f) }
     var isAnalyzingPose by remember { mutableStateOf(false) }
     var isRendering by remember { mutableStateOf(false) }
