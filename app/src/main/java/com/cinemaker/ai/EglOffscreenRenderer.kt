@@ -273,9 +273,9 @@ internal object Matrix4 {
         // OpenGL consumes column-major matrices. Keep the camera basis vectors
         // in columns, with the eye translation in the final column.
         return floatArrayOf(
-            sx,sy,sz,0f,
-            ux,uy,uz,0f,
-            -fnx,-fny,-fnz,0f,
+            sx,ux,-fnx,0f,
+            sy,uy,-fny,0f,
+            sz,uz,-fnz,0f,
             -(sx*eyeX+sy*eyeY+sz*eyeZ),
             -(ux*eyeX+uy*eyeY+uz*eyeZ),
             fnx*eyeX+fny*eyeY+fnz*eyeZ,1f
