@@ -1,12 +1,17 @@
 # CineMaker AI
 
-Android-first cinematic video editor.
+An Android-first, Persian-first cinematic photo-to-MP4 studio.
 
-## Project goals
-- Offline editing and MP4 export on Android.
-- Optional online AI processing for talking-photo and cinematic camera effects.
-- Persian-first interface.
+## Current development scope
+- Local media selection and offline MP4 export on Android.
+- Multiple still images and optional environment-video keyframes arranged as a cinematic sequence.
+- On-device relative-depth estimation, 2.5D parallax, camera-motion presets and soft transitions.
+- Optional offline person/background separation for a portrait-style focus effect.
+- Audio muxing, local gallery save, playback and sharing.
+- Permanent creator signature: `# c. Majid. Naraghizadeh`.
 
-## Initial implementation
-The first milestone is a buildable Android app with local media selection, basic editing, and export. Cloud AI features will be added behind an optional server connection.
+## Architecture boundary
+The app does not require Google Flow, a cloud account, a remote server, a paid generation API or online GPU processing. Current depth-aware movement is 2.5D image-space animation, not complete 3D reconstruction or natural independent human animation. Those capabilities must not be presented as already implemented.
 
+## Build and release
+The development branch is validated through GitHub Actions. A successful build is not a substitute for testing the generated MP4 on the target Android phone. Keep the feature branch separate from `main` until the owner reviews and approves the APK.
