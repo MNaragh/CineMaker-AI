@@ -516,9 +516,11 @@ fun CineMakerHome() {
                                             ) { progress -> renderProgress = progress.coerceIn(0, 100) }
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
-                                            val report = CineMakerErrorReporter.record(context, "ساخت و ذخیره ویدئو", error, "UI_EXPORT_FAILURE")
-                                            errorReportText = report.asText()
-                                            notice = "ساخت ویدئو ناموفق بود: " + report.userMessage + " | شناسه گزارش: " + report.id
+                                            val savedReport = CineMakerErrorReporter.latestText(context)
+                                            val reportText = savedReport ?: CineMakerErrorReporter.record(context, "ساخت و ذخیره ویدئو", error, "UI_EXPORT_FAILURE").asText()
+                                            errorReportText = reportText
+                                            val reportId = Regex("Report ID: ([A-F0-9]+)").find(reportText)?.groupValues?.getOrNull(1) ?: "نامشخص"
+                                            notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "علت نامشخص") + " | شناسه گزارش: " + reportId
                                         } finally { isRendering = false }
                                     }
                                 }
