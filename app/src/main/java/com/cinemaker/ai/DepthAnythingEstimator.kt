@@ -76,8 +76,8 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
                 val cropTop = (offsetY * outputScale).toInt().coerceIn(0, OUTPUT_SIZE - 1)
                 val cropWidth = (fittedWidth * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropLeft)
                 val cropHeight = (fittedHeight * outputScale).toInt().coerceIn(1, OUTPUT_SIZE - cropTop)
-                // The exported model tensor uses transposed spatial axes; rotate the
-                // complete map first, then crop the letterbox in upright image coordinates.
+                // Preserve the model's existing orientation correction, then crop the
+                // letterbox in the same upright coordinates as the source image.
                 val rotatedFull = Bitmap.createBitmap(
                     depth, 0, 0, depth.width, depth.height,
                     Matrix().apply { postRotate(90f) }, false
