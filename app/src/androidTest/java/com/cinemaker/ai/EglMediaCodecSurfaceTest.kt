@@ -50,6 +50,11 @@ class EglMediaCodecSurfaceTest {
                     0,2,1, 0,3,2, 4,5,6, 4,6,7,
                     0,1,5, 0,5,4, 3,7,6, 3,6,2,
                     0,4,7, 0,7,3, 1,2,6, 1,6,5
+                ),
+                // Per-vertex UVs exercise the textured volumetric material path.
+                uvs = floatArrayOf(
+                    0f,0f, 1f,0f, 1f,1f, 0f,1f,
+                    0f,0f, 1f,0f, 1f,1f, 0f,1f
                 )
             )
             try {
@@ -95,7 +100,10 @@ class EglMediaCodecSurfaceTest {
                         // Exercise a closed XYZ volume through the same real
                         // EGL -> MediaCodec -> MP4 path, not only the depth-relief renderer.
                         activeRenderer.renderVolumetricMesh(
-                            volumetricCube, presentationTimeNs, rotationDegrees = progress * 24f
+                            volumetricCube, presentationTimeNs,
+                            rotationDegrees = progress * 24f,
+                            texture = texture,
+                            textureRevision = frame.toLong()
                         )
                     }
 
