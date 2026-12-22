@@ -43,6 +43,7 @@ class EglOffscreenRenderer(
     private var texturedProgram = 0
     private var textureId = 0
     private var uploadedTexture: Bitmap? = null
+    private var uploadedTextureRevision: Long = Long.MIN_VALUE
     private var depthVertexBuffer: FloatBuffer? = null
     private var depthIndexBuffer: ShortBuffer? = null
     private var depthVertexCapacity = 0
@@ -106,7 +107,8 @@ class EglOffscreenRenderer(
         source: Bitmap,
         mesh: DepthSceneMesh,
         cameraPose: CameraPose,
-        presentationTimeNs: Long
+        presentationTimeNs: Long,
+        textureRevision: Long = 0L
     ) {
         check(!closed) { "Renderer is closed." }
         require(!source.isRecycled && source.width > 0 && source.height > 0) { "Source bitmap is invalid." }
@@ -131,9 +133,13 @@ class EglOffscreenRenderer(
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        if (uploadedTexture !== source) {
+        // A caller may reuse and redraw one Bitmap for every video frame. Identity
+        // alone is therefore insufficient: revision changes explicitly invalidate
+        // the GPU copy while unchanged immutable scene textures remain cached.
+        if (uploadedTexture !== source || uploadedTextureRevision != textureRevision) {
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, source, 0)
             uploadedTexture = source
+            uploadedTextureRevision = textureRevision
         }
 
         val requiredVertexFloats = mesh.vertexCount * 5
@@ -379,6 +385,7 @@ class EglOffscreenRenderer(
         texturedProgram = 0
         textureId = 0
         uploadedTexture = null
+        uploadedTextureRevision = Long.MIN_VALUE
         depthVertexBuffer = null
         depthIndexBuffer = null
         depthVertexCapacity = 0
