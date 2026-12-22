@@ -43,6 +43,26 @@ object StillImageVideoExporter {
         }
     )
 
+    private val VIGNETTE_PAINT = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.RadialGradient(
+            WIDTH / 2f, HEIGHT / 2f, maxOf(WIDTH, HEIGHT) * 0.76f,
+            intArrayOf(android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(118, 0, 0, 0)),
+            floatArrayOf(0.48f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
+    }
+
+    private val SIGNATURE_TEXT_PAINT = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(230, 232, 195, 125)
+        textSize = 21f
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        setShadowLayer(2.5f, 1f, 1f, android.graphics.Color.BLACK)
+    }
+
+    private val SIGNATURE_BACKGROUND_PAINT = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(105, 0, 0, 0)
+    }
+
     suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
         onProgress(1)
         require(durationSeconds in 5..30) { "مدت ویدئو باید بین ۵ تا ۳۰ ثانیه باشد." }
@@ -629,33 +649,16 @@ object StillImageVideoExporter {
 
         // Soft edge vignette adds visual focus without hiding the subject or
         // applying a heavy black letterbox to the portrait composition.
-        val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.RadialGradient(
-                WIDTH / 2f, HEIGHT / 2f, maxOf(WIDTH, HEIGHT) * 0.76f,
-                intArrayOf(android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(118, 0, 0, 0)),
-                floatArrayOf(0.48f, 1f),
-                android.graphics.Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), vignettePaint)
+        canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), VIGNETTE_PAINT)
 
         // Permanent creator signature: rendered into every frame before H.264 encoding.
         val signature = "# c. Majid. Naraghizadeh"
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(230, 232, 195, 125)
-            textSize = 21f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            setShadowLayer(2.5f, 1f, 1f, android.graphics.Color.BLACK)
-        }
         val margin = 20f
-        val textWidth = textPaint.measureText(signature)
+        val textWidth = SIGNATURE_TEXT_PAINT.measureText(signature)
         val textX = WIDTH - margin - textWidth
         val baseline = HEIGHT - 25f
-        val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(105, 0, 0, 0)
-        }
-        canvas.drawRoundRect(textX - 10f, baseline - 25f, WIDTH - 10f, baseline + 8f, 9f, 9f, backgroundPaint)
-        canvas.drawText(signature, textX, baseline, textPaint)
+        canvas.drawRoundRect(textX - 10f, baseline - 25f, WIDTH - 10f, baseline + 8f, 9f, 9f, SIGNATURE_BACKGROUND_PAINT)
+        canvas.drawText(signature, textX, baseline, SIGNATURE_TEXT_PAINT)
     }
 
     private fun toNv12(bitmap: Bitmap): ByteArray {
