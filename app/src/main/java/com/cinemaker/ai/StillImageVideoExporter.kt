@@ -684,10 +684,14 @@ object StillImageVideoExporter {
                 val heightAlignment = videoCaps.heightAlignment.coerceAtLeast(1)
                 fun aligned(value: Int, alignment: Int): Int =
                     ((value + alignment - 1) / alignment) * alignment
-                val stride = if (inputFormat.containsKey(MediaFormat.KEY_STRIDE))
-                    inputFormat.getInteger(MediaFormat.KEY_STRIDE) else aligned(WIDTH, widthAlignment)
-                val sliceHeight = if (inputFormat.containsKey(MediaFormat.KEY_SLICE_HEIGHT))
-                    inputFormat.getInteger(MediaFormat.KEY_SLICE_HEIGHT) else aligned(HEIGHT, heightAlignment)
+                val reportedStride = if (inputFormat.containsKey(MediaFormat.KEY_STRIDE))
+                    inputFormat.getInteger(MediaFormat.KEY_STRIDE) else 0
+                val reportedSliceHeight = if (inputFormat.containsKey(MediaFormat.KEY_SLICE_HEIGHT))
+                    inputFormat.getInteger(MediaFormat.KEY_SLICE_HEIGHT) else 0
+                // Some codec implementations expose zero for an unspecified slice height.
+                // In that case use the codec's declared dimension alignment, never zero.
+                val stride = reportedStride.takeIf { it > 0 } ?: aligned(WIDTH, widthAlignment)
+                val sliceHeight = reportedSliceHeight.takeIf { it > 0 } ?: aligned(HEIGHT, heightAlignment)
                 require(stride >= WIDTH && sliceHeight >= HEIGHT && stride % 2 == 0 && sliceHeight % 2 == 0) {
                     "ابعاد stride/slice-height انکودر با فریم YUV420 سازگار نیست."
                 }
