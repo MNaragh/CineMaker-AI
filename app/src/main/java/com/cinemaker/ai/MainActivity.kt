@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 fun CineMakerHome() {
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     var environmentUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var environmentVideoUri by remember { mutableStateOf<Uri?>(null) }
     var audioUri by remember { mutableStateOf<Uri?>(null) }
     var preset by remember { mutableStateOf("Epic Shot") }
     var durationSeconds by remember { mutableIntStateOf(5) }
@@ -67,6 +68,10 @@ fun CineMakerHome() {
     val environmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         environmentUris = uris.distinct().take(5)
         if (environmentUris.isNotEmpty()) notice = "${environmentUris.size} عکس محیط برای ساخت سکانس انتخاب شد."
+    }
+    val environmentVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        environmentVideoUri = uri
+        if (uri != null) notice = "ویدئوی محیط انتخاب شد؛ حداکثر پنج فریم از آن وارد سکانس می‌شود."
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         audioUri = it
@@ -123,6 +128,10 @@ fun CineMakerHome() {
                                     Text(if (environmentUris.isEmpty()) "＋ افزودن چند عکس از محیط (حداکثر ۵ عکس)" else "✓ ${environmentUris.size} عکس محیط انتخاب شد")
                                 }
                                 if (environmentUris.isNotEmpty()) Text("عکس‌ها به‌ترتیب انتخاب، به‌صورت سکانس‌های متحرک با گذار نرم وارد MP4 می‌شوند.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(onClick = { environmentVideoPicker.launch("video/*") }, Modifier.fillMaxWidth()) {
+                                    Text(if (environmentVideoUri == null) "＋ افزودن ویدئوی کوتاه از محیط (اختیاری)" else "✓ ویدئوی محیط انتخاب شد")
+                                }
+                                if (environmentVideoUri != null) Text("از ویدئوی محیط تا پنج فریم کلیدی استخراج و به سکانس اضافه می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(onClick = { audioPicker.launch("audio/*") }, Modifier.fillMaxWidth()) {
                                     Text(if (audioUri == null) "＋ انتخاب صدا (WAV / MP3 / M4A)" else "✓ صدا انتخاب شد")
                                 }
@@ -245,7 +254,7 @@ fun CineMakerHome() {
                                     notice = "در حال ساخت ویدئو روی گوشی…"
                                     scope.launch {
                                         try {
-                                            resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds, audioUri, preset, environmentUris)
+                                            resultUri = StillImageVideoExporter.export(context, selectedImage, durationSeconds, audioUri, preset, environmentUris, environmentVideoUri)
                                             notice = "ویدئو ساخته و در پوشه Movies/CineMaker ذخیره شد."
                                         } catch (error: Exception) {
                                             notice = "ساخت ویدئو ناموفق بود: " + (error.message ?: "خطای نامشخص")
