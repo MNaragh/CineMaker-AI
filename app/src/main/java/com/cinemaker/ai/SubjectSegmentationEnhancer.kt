@@ -104,8 +104,8 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
             squareMask.setPixels(maskPixels, 0, INPUT, 0, 0, INPUT, INPUT)
             val croppedMask = Bitmap.createBitmap(squareMask, offsetX, offsetY, fittedWidth, fittedHeight)
             val fullMask = Bitmap.createScaledBitmap(croppedMask, source.width, source.height, true)
-            if (croppedMask !== squareMask) croppedMask.recycle()
-            squareMask.recycle()
+            if (croppedMask !== squareMask && croppedMask !== fullMask) croppedMask.recycle()
+            if (squareMask !== croppedMask && squareMask !== fullMask) squareMask.recycle()
 
             val subjectCutout = source.copy(Bitmap.Config.ARGB_8888, true)
             try {
