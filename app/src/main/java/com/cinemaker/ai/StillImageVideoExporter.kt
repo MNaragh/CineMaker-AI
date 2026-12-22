@@ -77,6 +77,7 @@ object StillImageVideoExporter {
         }
         val bitmaps = mutableListOf<Bitmap>()
         val depthMaps = mutableListOf<Bitmap>()
+        var actorLayer: ActorAnimationLayer? = null
         try {
             if (subjectOverEnvironment) {
                 val subjectPhoto = decodeSceneBitmap(context, source, 1)
@@ -87,6 +88,14 @@ object StillImageVideoExporter {
                     }
                     val foreground = cutout
                         ?: throw IllegalArgumentException("سوژه انسانی در عکس اصلی با اطمینان کافی تشخیص داده نشد؛ عکس واضح‌تر و با پس‌زمینه ساده‌تر انتخاب کن.")
+                    val sourceRig = try {
+                        val summary = ActorPoseAnalyzer(context).use { it.analyze(subjectPhoto) }
+                        ActorRigModel.from(summary)
+                    } catch (_: Exception) {
+                        ActorRigModel.from(ActorPoseSummary(emptyList(), 0))
+                    }
+                    actorLayer = ActorAnimationLayer.create(foreground, sourceRig)
+                        ?: throw IllegalArgumentException("ساخت لایه مستقل سوژه ناموفق بود.")
                     val backgrounds = mutableListOf<Bitmap>()
                     try {
                         sceneUris.forEachIndexed { index, imageUri ->
@@ -97,10 +106,12 @@ object StillImageVideoExporter {
                         }
                         require(backgrounds.isNotEmpty()) { "هیچ تصویر محیطی قابل استفاده‌ای پیدا نشد." }
                         backgrounds.forEachIndexed { index, background ->
-                            bitmaps += composeSubjectOverEnvironment(background, foreground, subjectScale, subjectHorizontal, subjectBottom)
-                            if (!background.isRecycled) background.recycle()
+                            // Keep the environment clean and render the actor as a
+                            // separate animated layer on every encoded video frame.
+                            bitmaps += background
                             onProgress(15 + ((index + 1) * 10 / backgrounds.size))
                         }
+                        backgrounds.clear()
                     } catch (error: Throwable) {
                         backgrounds.forEach { if (!it.isRecycled) it.recycle() }
                         throw error
@@ -187,6 +198,7 @@ object StillImageVideoExporter {
         } catch (error: Throwable) {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             depthMaps.forEach { if (!it.isRecycled) it.recycle() }
+            actorLayer?.bitmap?.let { if (!it.isRecycled) it.recycle() }
             throw error
         }
         val name = "CineMaker_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
@@ -209,7 +221,7 @@ object StillImageVideoExporter {
             if (selectedAudio != null) tempAac = transcodeAudioToAac(context, selectedAudio, durationSeconds)
             resolver.openFileDescriptor(uri, "w").use { pfd ->
                 requireNotNull(pfd) { "فایل خروجی باز نشد." }
-                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f), transitionStyle) { encoded ->
+                render(context, bitmaps, depthMaps, pfd.fileDescriptor, durationSeconds, tempAac, preset, motionIntensity.coerceIn(0.5f, 1.5f), transitionStyle, actorLayer, subjectScale, subjectHorizontal, subjectBottom) { encoded ->
                     onProgress(40 + (encoded * 58 / 100))
                 }
             }
@@ -228,6 +240,7 @@ object StillImageVideoExporter {
         } finally {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
             depthMaps.forEach { if (!it.isRecycled) it.recycle() }
+            actorLayer?.bitmap?.let { if (!it.isRecycled) it.recycle() }
             tempAac?.delete()
         }
     }
@@ -520,7 +533,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, onProgress: (Int) -> Unit) {
+    private fun render(context: Context, bitmaps: List<Bitmap>, depthMaps: List<Bitmap>, descriptor: java.io.FileDescriptor, durationSeconds: Int, audioFile: File?, preset: String, motionIntensity: Float, transitionStyle: String, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, onProgress: (Int) -> Unit) {
         val format = MediaFormat.createVideoFormat(VIDEO_MIME, WIDTH, HEIGHT).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -564,6 +577,7 @@ object StillImageVideoExporter {
                 val framePixels = IntArray(WIDTH * HEIGHT)
                 val yuvBuffer = ByteArray(WIDTH * HEIGHT * 3 / 2)
                 val meshVertices = FloatArray(33 * 33 * 2)
+                val actorMeshVertices = FloatArray(33 * 33 * 2)
                 val depthFields = depthMaps.map { buildDepthGrid(it) }
                 // Scale parallax conservatively per scene. Flat/uncertain depth maps receive
                 // less displacement, reducing the chance of face and object deformation.
@@ -581,7 +595,7 @@ object StillImageVideoExporter {
                         if (index >= 0) {
                             val input = encoder.getInputBuffer(index) ?: error("ورودی انکودر در دسترس نیست.")
                             input.clear()
-                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices)
+                            drawFrame(canvas, paint, bitmaps, depthFields, depthStrengths, frame, total, preset, motionIntensity, transitionStyle, meshVertices, actorLayer, subjectScale, subjectHorizontal, subjectBottom, actorMeshVertices)
                             input.put(toNv12(frameBitmap, framePixels, yuvBuffer))
                             encoder.queueInputBuffer(index, 0, input.position(), frame * 1_000_000L / FPS, 0)
                             frame++
@@ -778,7 +792,7 @@ object StillImageVideoExporter {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float, transitionStyle: String, meshVertices: FloatArray) {
+    private fun drawFrame(canvas: Canvas, paint: Paint, sources: List<Bitmap>, depthFields: List<FloatArray>, depthStrengths: List<Float>, frame: Int, total: Int, preset: String, motionIntensity: Float, transitionStyle: String, meshVertices: FloatArray, actorLayer: ActorAnimationLayer?, subjectScale: Float, subjectHorizontal: Float, subjectBottom: Float, actorMeshVertices: FloatArray) {
         canvas.drawColor(android.graphics.Color.BLACK)
         val raw = frame.toFloat() / (total - 1).coerceAtLeast(1)
         val scenePosition = raw * sources.size
@@ -875,6 +889,13 @@ object StillImageVideoExporter {
             } else {
                 canvas.drawBitmap(source, null, android.graphics.RectF(left, top, left + w, top + h), paint)
             }
+            if (actorLayer != null) {
+                drawActorLayer(
+                    canvas, paint, source, actorLayer, base, zoom, left, top,
+                    subjectScale, subjectHorizontal, subjectBottom,
+                    frame.toFloat() / (total - 1).coerceAtLeast(1), alpha, actorMeshVertices
+                )
+            }
             paint.alpha = 255
             canvas.restore()
         }
@@ -902,6 +923,61 @@ object StillImageVideoExporter {
         val baseline = HEIGHT - 25f
         canvas.drawRoundRect(textX - 10f, baseline - 25f, WIDTH - 10f, baseline + 8f, 9f, 9f, SIGNATURE_BACKGROUND_PAINT)
         canvas.drawText(signature, textX, baseline, SIGNATURE_TEXT_PAINT)
+    }
+
+    /**
+     * Draws the transparent actor over the clean environment using a per-frame
+     * confidence-limited 2D pose mesh. Camera transform is shared with the scene.
+     */
+    private fun drawActorLayer(
+        canvas: Canvas,
+        paint: Paint,
+        background: Bitmap,
+        actor: ActorAnimationLayer,
+        cameraScale: Float,
+        zoom: Float,
+        cameraLeft: Float,
+        cameraTop: Float,
+        subjectScale: Float,
+        subjectHorizontal: Float,
+        subjectBottom: Float,
+        progress: Float,
+        alpha: Int,
+        meshVertices: FloatArray
+    ) {
+        val subject = actor.bitmap
+        val scaleFactor = subjectScale.coerceIn(0.65f, 1.25f)
+        val maxWidth = background.width * 0.72f * scaleFactor
+        val maxHeight = background.height * 0.82f * scaleFactor
+        val fit = minOf(maxWidth / subject.width, maxHeight / subject.height)
+        val centerX = background.width * subjectHorizontal.coerceIn(0.2f, 0.8f)
+        val bottomY = background.height * subjectBottom.coerceIn(0.65f, 0.98f)
+        val actorLeft = centerX - subject.width * fit / 2f
+        val actorTop = bottomY - subject.height * fit
+        val transform = cameraScale * zoom
+
+        val targetJoints = if (actor.constraints.isSafeToPlan) {
+            ActorMotionPlanner.poseAt(
+                actor.rig, actor.constraints, ActorMotionStyle.WALK, progress
+            ).takeIf { it.isUsable }?.joints ?: actor.rig.joints
+        } else actor.rig.joints
+
+        val settings = ActorMeshDeformer.Settings(
+            columns = 32,
+            rows = 32,
+            influenceRadius = 0.13f,
+            maxDisplacement = 0.055f,
+            confidenceFloor = 0.65f
+        )
+        val vertices = ActorMeshDeformer.buildVertices(
+            subject.width, subject.height, actor.rig.joints, targetJoints, settings, meshVertices
+        )
+        for (index in vertices.indices step 2) {
+            vertices[index] = cameraLeft + (actorLeft + vertices[index] * fit) * transform
+            vertices[index + 1] = cameraTop + (actorTop + vertices[index + 1] * fit) * transform
+        }
+        paint.alpha = alpha
+        canvas.drawBitmapMesh(subject, 32, 32, vertices, 0, null, 0, paint)
     }
 
     private fun toNv12(bitmap: Bitmap, pixels: IntArray, bytes: ByteArray): ByteArray {
