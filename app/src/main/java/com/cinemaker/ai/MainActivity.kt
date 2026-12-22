@@ -51,6 +51,7 @@ fun CineMakerHome() {
     var preset by remember { mutableStateOf("Epic Shot") }
     var durationSeconds by remember { mutableIntStateOf(5) }
     var motionIntensity by remember { mutableFloatStateOf(1f) }
+    var transitionStyle by remember { mutableStateOf("Crossfade") }
     var notice by remember { mutableStateOf("برای ساخت کلیپ آفلاین، یک عکس انتخاب کن.") }
     var isRendering by remember { mutableStateOf(false) }
     var renderProgress by remember { mutableIntStateOf(0) }
@@ -241,6 +242,25 @@ fun CineMakerHome() {
                                 Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(item, Modifier.weight(1f), color = if (selected) Gold else Color.White)
                                     if (selected) Text("انتخاب‌شده", color = Gold)
+                                }
+                            }
+                        }
+                        Text("نوع گذار بین صحنه‌ها", style = MaterialTheme.typography.titleLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Crossfade" to "ترکیب نرم", "Cut" to "برش مستقیم", "Fade to Black" to "فید به سیاهی").forEach { (value, label) ->
+                                Surface(
+                                    onClick = { transitionStyle = value },
+                                    color = if (transitionStyle == value) Color(0xFF3B3021) else Panel,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        label,
+                                        Modifier.padding(horizontal = 8.dp, vertical = 13.dp),
+                                        color = if (transitionStyle == value) Gold else Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }
