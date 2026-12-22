@@ -135,7 +135,7 @@ fun CineMakerHome() {
                                     Text(if (environmentVideoUri == null) "＋ افزودن ویدئوی کوتاه از محیط (اختیاری)" else "✓ ویدئوی محیط انتخاب شد")
                                 }
                                 if (environmentVideoUri != null) {
-                                    Text("از ویدئوی محیط تا پنج فریم کلیدی استخراج و به سکانس اضافه می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
+                                    Text("تا پنج فریم کلیدی استخراج می‌شود؛ اگر صدای جداگانه انتخاب نکنی، صدای خود ویدئو هم در صورت وجود استفاده می‌شود.", color = Gold, style = MaterialTheme.typography.bodySmall)
                                     TextButton(onClick = { environmentVideoUri = null }) { Text("حذف ویدئوی محیط") }
                                 }
                                 OutlinedButton(onClick = { audioPicker.launch("audio/*") }, Modifier.fillMaxWidth()) {
