@@ -1042,8 +1042,9 @@ object StillImageVideoExporter {
             val driftY = requestedY.coerceIn(-safeY, safeY)
             val left = (WIDTH - w) / 2f + driftX
             val top = (HEIGHT - h) / 2f + driftY
-            canvas.save()
-            canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
+            val canvasSaveCount = canvas.save()
+            try {
+                canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
 
             val depthField = depthFields.getOrNull(sourceIndex)
             val depthStrength = depthStrengths.getOrNull(sourceIndex) ?: 0.16f
@@ -1081,8 +1082,12 @@ object StillImageVideoExporter {
                     layerProgress, actorMotionStyle, alpha, actorMeshVertices
                 )
             }
-            paint.alpha = 255
-            canvas.restore()
+            } finally {
+                // Always restore the canvas matrix/clip and shared Paint state, even if
+                // mesh rendering or actor deformation throws before the layer completes.
+                paint.alpha = 255
+                canvas.restoreToCount(canvasSaveCount)
+            }
         }
 
         val easedTransition = smooth(transition)
