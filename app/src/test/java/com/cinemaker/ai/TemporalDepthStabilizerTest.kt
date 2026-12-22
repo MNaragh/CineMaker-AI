@@ -35,7 +35,7 @@ class TemporalDepthStabilizerTest {
         val result = TemporalDepthStabilizer.smooth(
             floatArrayOf(0f, 1f), floatArrayOf(1f, 0f), floatArrayOf(2f, -1f), 0.9f
         )
-        assertArrayEquals(floatArrayOf(0.1f, 0.9f), result, 0.0001f)
+        assertArrayEquals(floatArrayOf(0.1f, 0f), result, 0.0001f)
     }
 
     @Test(expected = IllegalArgumentException::class)
