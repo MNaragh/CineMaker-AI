@@ -129,6 +129,7 @@ class SubjectSegmentationEnhancer(context: Context) : Closeable {
                     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 )
                 fullMask.recycle()
+                subjectCutout.recycle()
                 return background
             } catch (error: Throwable) {
                 if (!subjectCutout.isRecycled) subjectCutout.recycle()
