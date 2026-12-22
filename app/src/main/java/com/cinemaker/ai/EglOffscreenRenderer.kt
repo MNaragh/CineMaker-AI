@@ -1,6 +1,8 @@
 package com.cinemaker.ai
 
 import android.view.Surface
+import android.graphics.Bitmap
+import android.opengl.GLUtils
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -11,6 +13,7 @@ import android.opengl.GLES20
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.ShortBuffer
 import kotlin.math.tan
 
 /**
@@ -37,6 +40,8 @@ class EglOffscreenRenderer(
     private var colorLocation = -1
     private var mvpLocation = -1
     private var closed = false
+    private var texturedProgram = 0
+    private var textureId = 0
 
     init {
         require(width > 0 && height > 0) { "Render dimensions must be positive." }
@@ -84,6 +89,145 @@ class EglOffscreenRenderer(
         checkGl("draw frame")
         checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs), "eglPresentationTimeANDROID")
         checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers")
+    }
+
+
+    /**
+     * Renders a source-photo-textured depth mesh directly into the encoder Surface.
+     * The mesh is a single-view depth reconstruction, not hidden-surface/volumetric 3D.
+     * Bitmap ownership remains with the caller. All GL work stays on this renderer thread.
+     */
+    fun renderDepthFrame(
+        source: Bitmap,
+        mesh: DepthSceneMesh,
+        cameraPose: CameraPose,
+        presentationTimeNs: Long
+    ) {
+        check(!closed) { "Renderer is closed." }
+        require(!source.isRecycled && source.width > 0 && source.height > 0) { "Source bitmap is invalid." }
+        require(mesh.positions.size == mesh.vertexCount * 3) { "Mesh position buffer is malformed." }
+        require(mesh.textureCoordinates.size == mesh.vertexCount * 2) { "Mesh UV buffer is malformed." }
+        require(mesh.vertexCount in 4..65536) { "Mesh exceeds GLES2 unsigned-short index capacity." }
+        require(mesh.indices.isNotEmpty() && mesh.indices.size % 3 == 0) { "Mesh has no complete triangles." }
+        require(mesh.indices.all { it in 0 until mesh.vertexCount && it <= 65535 }) { "Mesh contains an invalid index." }
+        require(presentationTimeNs >= 0L) { "Presentation timestamp cannot be negative." }
+        checkEgl(EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context), "eglMakeCurrent")
+
+        if (texturedProgram == 0) initializeTexturedProgram()
+        if (textureId == 0) {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            textureId = ids[0]
+            check(textureId != 0) { "Unable to allocate source-photo texture." }
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, source, 0)
+
+        val interleaved = ByteBuffer.allocateDirect(mesh.vertexCount * 5 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        for (i in 0 until mesh.vertexCount) {
+            val p = i * 3
+            val uv = i * 2
+            interleaved.put(mesh.positions[p])
+            interleaved.put(mesh.positions[p + 1])
+            interleaved.put(mesh.positions[p + 2])
+            interleaved.put(mesh.textureCoordinates[uv])
+            interleaved.put(mesh.textureCoordinates[uv + 1])
+        }
+        interleaved.position(0)
+        val indexBuffer = ByteBuffer.allocateDirect(mesh.indices.size * 2)
+            .order(ByteOrder.nativeOrder()).asShortBuffer()
+        mesh.indices.forEach { indexBuffer.put(index.toShort()) }
+        indexBuffer.position(0)
+
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+        GLES20.glClearColor(0.012f, 0.016f, 0.025f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val projection = Matrix4.perspective(48f, width.toFloat() / height, 0.1f, 40f)
+        val view = Matrix4.lookAt(
+            cameraPose.eyeX, cameraPose.eyeY, cameraPose.eyeZ,
+            cameraPose.targetX, cameraPose.targetY, cameraPose.targetZ,
+            0f, 1f, 0f
+        )
+        val mvp = Matrix4.multiply(projection, view)
+        val position = GLES20.glGetAttribLocation(texturedProgram, "aPosition")
+        val uv = GLES20.glGetAttribLocation(texturedProgram, "aTexCoord")
+        val matrix = GLES20.glGetUniformLocation(texturedProgram, "uMvp")
+        val sampler = GLES20.glGetUniformLocation(texturedProgram, "uTexture")
+        check(position >= 0 && uv >= 0 && matrix >= 0 && sampler >= 0) {
+            "Textured depth shader inputs are unavailable."
+        }
+        GLES20.glUseProgram(texturedProgram)
+        GLES20.glUniformMatrix4fv(matrix, 1, false, mvp, 0)
+        GLES20.glUniform1i(sampler, 0)
+        GLES20.glEnableVertexAttribArray(position)
+        GLES20.glEnableVertexAttribArray(uv)
+        interleaved.position(0)
+        GLES20.glVertexAttribPointer(position, 3, GLES20.GL_FLOAT, false, 20, interleaved)
+        interleaved.position(3)
+        GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 20, interleaved)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.indices.size, GLES20.GL_UNSIGNED_SHORT, indexBuffer)
+        GLES20.glDisableVertexAttribArray(position)
+        GLES20.glDisableVertexAttribArray(uv)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES20.glUseProgram(0)
+
+        checkGl("draw textured depth mesh")
+        checkEgl(EGLExt.eglPresentationTimeANDROID(display, eglSurface, presentationTimeNs), "eglPresentationTimeANDROID")
+        checkEgl(EGL14.eglSwapBuffers(display, eglSurface), "eglSwapBuffers")
+    }
+
+    private fun initializeTexturedProgram() {
+        val vertexSource = """
+            attribute vec3 aPosition;
+            attribute vec2 aTexCoord;
+            uniform mat4 uMvp;
+            varying vec2 vTexCoord;
+            void main() {
+                gl_Position = uMvp * vec4(aPosition, 1.0);
+                vTexCoord = aTexCoord;
+            }
+        """.trimIndent()
+        val fragmentSource = """
+            precision mediump float;
+            uniform sampler2D uTexture;
+            varying vec2 vTexCoord;
+            void main() {
+                gl_FragColor = texture2D(uTexture, vTexCoord);
+            }
+        """.trimIndent()
+        var vertex = 0
+        var fragment = 0
+        try {
+            vertex = compileShader(GLES20.GL_VERTEX_SHADER, vertexSource)
+            fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
+            texturedProgram = GLES20.glCreateProgram()
+            check(texturedProgram != 0) { "Unable to create textured depth shader program." }
+            GLES20.glAttachShader(texturedProgram, vertex)
+            GLES20.glAttachShader(texturedProgram, fragment)
+            GLES20.glLinkProgram(texturedProgram)
+            val status = IntArray(1)
+            GLES20.glGetProgramiv(texturedProgram, GLES20.GL_LINK_STATUS, status, 0)
+            check(status[0] == GLES20.GL_TRUE) {
+                "Textured depth shader link failed: ${GLES20.glGetProgramInfoLog(texturedProgram)}"
+            }
+        } catch (failure: Throwable) {
+            if (texturedProgram != 0) GLES20.glDeleteProgram(texturedProgram)
+            texturedProgram = 0
+            throw failure
+        } finally {
+            if (vertex != 0) GLES20.glDeleteShader(vertex)
+            if (fragment != 0) GLES20.glDeleteShader(fragment)
+        }
+        checkGl("initialize textured depth shader")
     }
 
     private fun initializeEgl() {
@@ -198,6 +342,8 @@ class EglOffscreenRenderer(
             if (context != EGL14.EGL_NO_CONTEXT && eglSurface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)
                 if (program != 0) GLES20.glDeleteProgram(program)
+                if (texturedProgram != 0) GLES20.glDeleteProgram(texturedProgram)
+                if (textureId != 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
             }
             // Unbind before destroying the EGL surface/context to avoid leaving a
             // destroyed surface current on drivers with strict EGL validation.
@@ -213,6 +359,8 @@ class EglOffscreenRenderer(
         }
         vertexBuffer = null
         program = 0
+        texturedProgram = 0
+        textureId = 0
         eglSurface = EGL14.EGL_NO_SURFACE
         context = EGL14.EGL_NO_CONTEXT
         display = EGL14.EGL_NO_DISPLAY
