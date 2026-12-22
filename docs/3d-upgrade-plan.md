@@ -1,25 +1,28 @@
-# CineMaker AI — 3D rendering implementation plan
+# CineMaker AI — future true-3D capability boundary
 
-## Current state
-The current app exports MP4 from a still image using Android Canvas transforms. This is 2D motion, not reconstructed 3D. No depth model or 3D renderer is integrated yet.
+## Current implementation
+The app currently performs offline depth-aware 2.5D rendering. It estimates relative depth from each image, displaces a textured mesh, and applies camera-like image-space movement during MP4 encoding. It can create convincing parallax in suitable images, but it does not reconstruct a complete environment.
 
-## Why the renderer is not added as a blind dependency
-The current project uses compileSdk 35, Android Gradle Plugin 8.7.3, Kotlin 2.0.21 and Gradle 8.9. Current SceneView 4.80+ / Filament requirements have moved to compileSdk 37, AGP 9.4.1, Kotlin 2.3.20 and JDK 21. Introducing the current artifact without upgrading the build toolchain is likely to break the app build.
+The app also supports offline person/background segmentation for a portrait-style focus effect. This does not independently animate the person.
 
-A smaller migration target documented by SceneView is 4.18.0 on compileSdk 36, AGP 8.9.1, Kotlin 2.2.x and JVM target 21. This is the safer candidate for a first renderer integration, subject to CI verification.
+## What true 3D would additionally require
+A future true-3D milestone would need:
+1. A robust multi-view reconstruction or generative scene-completion method to estimate geometry and unseen surfaces.
+2. A renderer capable of perspective camera travel through the reconstructed scene.
+3. Occlusion-aware subject/environment separation and temporal consistency.
+4. A local, Android-compatible human animation model or rig for natural facial and body motion.
+5. Offscreen frame rendering and stable MP4 encoding with audio and the permanent creator signature.
+6. Real-device profiling for RAM, thermal limits, battery use and render time.
 
-## Planned implementation sequence
-1. Keep the known-good main branch unchanged.
-2. Upgrade the feature branch build toolchain in a separate commit and verify the existing app still builds.
-3. Add SceneView/Filament and render a simple 3D test scene.
-4. Integrate an Android-compatible Depth Anything V2 Small inference path. The Small model is Apache-2.0; Base/Large/Giant are non-commercial CC-BY-NC-4.0, so they are not the default choice for a commercial app.
-5. Convert the estimated depth map into a displaced mesh with conservative edge handling and a camera path; hidden regions from a single photo must be approximated, not treated as known geometry.
-6. Render frames offscreen and encode them to MP4, preserving the permanent creator signature on every frame.
-7. Test on the user's actual Android device for memory, heat, render time and visual artifacts before calling the feature complete.
+A single photograph cannot reveal hidden geometry. Any unseen region would need to be inferred or generated, and should be treated as uncertain.
 
-## Acceptance criteria
-- A camera move changes perspective/parallax, not merely image scale or rotation.
-- Foreground and background show distinct depth response.
-- The result exports as a playable MP4 on the phone.
+## Scope decision
+This document is a technical boundary and future research note, not authorization to add a cloud service, paid API, Google Flow/Veo dependency, remote GPU, or a new account requirement. The active development scope remains standalone and offline. Do not upgrade the toolchain or add a heavyweight 3D engine merely to claim a 3D feature; first establish that a local implementation is practical on the target phone.
+
+## Acceptance criteria for a future true-3D release
+- Camera perspective changes through a scene rather than only scaling or rotating a flat image.
+- Foreground/background occlusion remains temporally stable.
+- Subject identity and geometry remain coherent through the camera path.
+- The result is a playable MP4 on the target phone.
 - The signature `# c. Majid. Naraghizadeh` remains burned into every frame.
-- The app continues to open offline; depth inference and 3D rendering run locally when supported.
+- The feature is verified on-device and is not described as complete before that test.
