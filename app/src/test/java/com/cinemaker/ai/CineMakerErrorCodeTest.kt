@@ -14,6 +14,13 @@ class CineMakerErrorCodeTest {
   assertEquals("CMA-1113", CineMakerErrorCode.resolve("حرکت دوربین", "CAMERA_DRONE_FLY_IN_FAILED").code)
   assertEquals("CMA-1114", CineMakerErrorCode.resolve("حرکت دوربین", "CAMERA_EPIC_ARC_FAILED").code)
  }
+ @Test fun everyCameraPathHasItsOwnRuntimeCode() {
+  assertEquals("CMA-1110", CineMakerErrorCode.forCameraPath(CameraPath.ORBIT_360).code)
+  assertEquals("CMA-1111", CineMakerErrorCode.forCameraPath(CameraPath.DOLLY_IN).code)
+  assertEquals("CMA-1112", CineMakerErrorCode.forCameraPath(CameraPath.DOLLY_OUT).code)
+  assertEquals("CMA-1113", CineMakerErrorCode.forCameraPath(CameraPath.DRONE_FLY_IN).code)
+  assertEquals("CMA-1114", CineMakerErrorCode.forCameraPath(CameraPath.EPIC_ARC).code)
+ }
  @Test fun everyActorMotionHasItsOwnDiagnosticCode() {
   assertEquals("CMA-1310", CineMakerErrorCode.forActorMotion(ActorMotionStyle.IDLE).code)
   assertEquals("CMA-1311", CineMakerErrorCode.forActorMotion(ActorMotionStyle.WALK).code)

@@ -83,6 +83,13 @@ internal enum class CineMakerErrorCode(val code: String, val title: String) {
    stage.contains("گالری") -> GALLERY_PUBLISH
    else -> UNKNOWN
   }
+  fun forCameraPath(path: CameraPath): CineMakerErrorCode = when (path) {
+   CameraPath.ORBIT_360 -> CAMERA_ORBIT_360
+   CameraPath.DOLLY_IN -> CAMERA_DOLLY_IN
+   CameraPath.DOLLY_OUT -> CAMERA_DOLLY_OUT
+   CameraPath.DRONE_FLY_IN -> CAMERA_DRONE_FLY_IN
+   CameraPath.EPIC_ARC -> CAMERA_EPIC_ARC
+  }
   fun forActorMotion(style: ActorMotionStyle): CineMakerErrorCode = when (style) {
    ActorMotionStyle.IDLE -> ACTOR_MOTION_IDLE
    ActorMotionStyle.WALK -> ACTOR_MOTION_WALK

@@ -45,7 +45,14 @@ internal data class DepthMeshFramePlan(
                 mesh = DepthSceneMeshBuilder.build(
                     samples, columns, rows, depthScale, discontinuityThreshold, sourceAspectRatio, worldHeight
                 ),
-                cameraPose = CameraTrajectory.sample(cameraPath, progress)
+                cameraPose = try { CameraTrajectory.sample(cameraPath, progress) } catch (failure: Throwable) {
+                    throw CineMakerActionException(
+                        CineMakerErrorCode.forCameraPath(cameraPath),
+                        "Camera path " + cameraPath.name + " failed: " +
+                            (failure.message ?: failure.javaClass.simpleName),
+                        failure
+                    )
+                }
             )
         }
     }
