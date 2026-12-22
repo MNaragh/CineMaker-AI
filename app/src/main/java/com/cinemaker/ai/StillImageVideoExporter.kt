@@ -616,16 +616,22 @@ object StillImageVideoExporter {
         val p = if (move.rapid) local * local * local * (local * (local * 6f - 15f) + 10f) else smooth(local)
         val transition = if (sceneIndex < sources.lastIndex) ((local - 0.78f) / 0.22f).coerceIn(0f, 1f) else 0f
 
-        fun drawLayer(source: Bitmap, alpha: Int) {
+        fun drawLayer(sourceIndex: Int, layerLocal: Float, alpha: Int) {
+            val source = sources[sourceIndex]
             val layerPaint = Paint(paint).apply { this.alpha = alpha }
-            val zoom = 1f + (move.zoomStart - 1f + (move.zoomEnd - move.zoomStart) * p) * motionIntensity
-            val wave = kotlin.math.sin(local * Math.PI).toFloat()
-            val arc = if (move.arcAmount != 0f) kotlin.math.sin(local * Math.PI * 2.0).toFloat() else 0f
+            // Each incoming shot starts at its own opening camera position during the
+            // cross-fade, rather than inheriting the outgoing shot's late-stage zoom.
+            val layerProgress = if (move.rapid) {
+                layerLocal * layerLocal * layerLocal * (layerLocal * (layerLocal * 6f - 15f) + 10f)
+            } else smooth(layerLocal)
+            val zoom = 1f + (move.zoomStart - 1f + (move.zoomEnd - move.zoomStart) * layerProgress) * motionIntensity
+            val wave = kotlin.math.sin(layerLocal * Math.PI).toFloat()
+            val arc = if (move.arcAmount != 0f) kotlin.math.sin(layerLocal * Math.PI * 2.0).toFloat() else 0f
             val base = maxOf(WIDTH.toFloat() / source.width, HEIGHT.toFloat() / source.height)
             val w = source.width * base * zoom
             val h = source.height * base * zoom
-            val requestedX = (move.travelX * WIDTH * (p - 0.5f) * 2f + arc * WIDTH * 0.018f) * motionIntensity
-            val requestedY = -move.travelY * HEIGHT * (p - 0.5f) * 2f * motionIntensity
+            val requestedX = (move.travelX * WIDTH * (layerProgress - 0.5f) * 2f + arc * WIDTH * 0.018f) * motionIntensity
+            val requestedY = -move.travelY * HEIGHT * (layerProgress - 0.5f) * 2f * motionIntensity
             // Keep every camera move inside the image crop so no black edges flash into the MP4.
             val safeX = ((w - WIDTH) / 2f - 6f).coerceAtLeast(0f)
             val safeY = ((h - HEIGHT) / 2f - 6f).coerceAtLeast(0f)
@@ -634,10 +640,9 @@ object StillImageVideoExporter {
             val left = (WIDTH - w) / 2f + driftX
             val top = (HEIGHT - h) / 2f + driftY
             canvas.save()
-            val roll = (move.rollDegrees * wave + move.continuousRollDegrees * local) * motionIntensity
+            val roll = (move.rollDegrees * wave + move.continuousRollDegrees * layerLocal) * motionIntensity
             canvas.rotate(roll, WIDTH / 2f, HEIGHT / 2f)
 
-            val sourceIndex = sources.indexOf(source)
             val depthField = depthFields.getOrNull(sourceIndex)
             val depthStrength = depthStrengths.getOrNull(sourceIndex) ?: 0.16f
             if (depthField != null && depthField.size == 33 * 33) {
@@ -670,9 +675,10 @@ object StillImageVideoExporter {
             canvas.restore()
         }
 
-        drawLayer(sources[sceneIndex], 255)
+        drawLayer(sceneIndex, local, 255)
         if (transition > 0f && sceneIndex < sources.lastIndex) {
-            drawLayer(sources[sceneIndex + 1], (transition * 255f).toInt().coerceIn(0, 255))
+            val easedTransition = smooth(transition)
+            drawLayer(sceneIndex + 1, transition, (easedTransition * 255f).toInt().coerceIn(0, 255))
         }
 
         // Soft edge vignette adds visual focus without hiding the subject or
