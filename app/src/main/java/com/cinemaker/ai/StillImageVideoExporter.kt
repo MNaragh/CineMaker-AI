@@ -32,12 +32,15 @@ object StillImageVideoExporter {
     // A restrained filmic grade: slightly richer contrast, softened saturation,
     // and a subtle warm highlight bias without crushing the original image.
     private val CINEMATIC_COLOR_FILTER = android.graphics.ColorMatrixColorFilter(
-        android.graphics.ColorMatrix(floatArrayOf(
-            1.075f, 0f, 0f, 0f, -7f,
-            0f, 1.035f, 0f, 0f, -5f,
-            0f, 0f, 0.965f, 0f, -2f,
-            0f, 0f, 0f, 1f, 0f
-        )).apply { setSaturation(0.94f) }
+        android.graphics.ColorMatrix().apply {
+            setSaturation(0.94f)
+            postConcat(android.graphics.ColorMatrix(floatArrayOf(
+                1.075f, 0f, 0f, 0f, -7f,
+                0f, 1.035f, 0f, 0f, -5f,
+                0f, 0f, 0.965f, 0f, -2f,
+                0f, 0f, 0f, 1f, 0f
+            )))
+        }
     )
 
     suspend fun export(context: Context, source: Uri, durationSeconds: Int, audioSource: Uri? = null, preset: String = "Epic Shot", environmentSources: List<Uri> = emptyList(), environmentVideoSource: Uri? = null, onProgress: (Int) -> Unit = {}): Uri = withContext(Dispatchers.IO) {
