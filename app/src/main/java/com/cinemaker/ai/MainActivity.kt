@@ -163,7 +163,7 @@ fun CineMakerHome() {
                                                 depthMap?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
                                                 depthPhoto = null
                                                 depthMap = null
-                                                notice = "در حال تحلیل عمق عکس و ساخت مش سه‌بعدی روی گوشی…"
+                                                notice = "در حال تحلیل عمق عکس و ساخت پیش‌نمایش برجسته‌سازی 2.5D روی گوشی…"
                                                 scope.launch {
                                                     var loaded: Bitmap? = null
                                                     var photoFor3d: Bitmap? = null
@@ -188,11 +188,11 @@ fun CineMakerHome() {
                                                         depthPhoto = photoFor3d
                                                         photoFor3d = null
                                                         depthMap = estimatedDepth
-                                                        notice = "مدل برجسته سه‌بعدی ساخته شد؛ دوربین در پیش‌نمایش حرکت می‌کند."
+                                                        notice = "پیش‌نمایش 2.5D آماده شد؛ حرکت دوربین روی نقشه عمق نمایش داده می‌شود."
                                                     } catch (error: Exception) {
                                                         photoFor3d?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
                                                         loaded?.let { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
-                                                        notice = "ساخت مدل سه‌بعدی ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                                        notice = "ساخت پیش‌نمایش عمق ناموفق بود: " + (error.message ?: "خطای نامشخص")
                                                     } finally {
                                                         isBuilding3d = false
                                                     }
@@ -202,18 +202,18 @@ fun CineMakerHome() {
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         if (isBuilding3d) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                        else Text("ساخت مدل سه‌بعدی از عکس")
+                                        else Text("ساخت پیش‌نمایش عمق و حرکت از عکس")
                                     }
                                 }
                             }
                         }
                         if (depthPhoto != null && depthMap != null) {
-                            Text("پیش‌نمایش سه‌بعدی مبتنی بر نقشه عمق", color = Gold, style = MaterialTheme.typography.titleMedium)
+                            Text("پیش‌نمایش برجسته‌سازی 2.5D مبتنی بر نقشه عمق", color = Gold, style = MaterialTheme.typography.titleMedium)
                             AndroidView(
                                 factory = { viewContext -> DepthMeshSurfaceView(viewContext, depthPhoto!!, depthMap!!) },
                                 modifier = Modifier.fillMaxWidth().height(300.dp)
                             )
-                            Text("این مدل برجسته‌سازی سه‌بعدی از یک عکس است؛ بخش‌های پنهان پشت سوژه بازسازی قطعی نمی‌شوند. در خروجی MP4 نیز پارالاکس مبتنی بر نقشه عمق اعمال می‌شود؛ بااین‌حال محیط کامل سه‌بعدی و بخش‌های پنهان بازسازی نمی‌شوند.",
+                            Text("این پیش‌نمایش و خروجی MP4 از نقشه عمق و پارالاکس 2.5D استفاده می‌کنند. این روش حرکت لایه‌ای و اختلاف عمق را شبیه‌سازی می‌کند، اما هندسه کامل سه‌بعدی یا بخش‌های پنهان تصویر را بازسازی نمی‌کند.",
                                 color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                         }
 
