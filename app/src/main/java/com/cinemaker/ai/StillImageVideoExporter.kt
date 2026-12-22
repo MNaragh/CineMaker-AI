@@ -213,7 +213,13 @@ object StillImageVideoExporter {
                     onProgress(40 + (encoded * 58 / 100))
                 }
             }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            val publishedRows = resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) },
+                null,
+                null
+            )
+            check(publishedRows > 0) { "انتشار فایل ویدئو در گالری ناموفق بود." }
             onProgress(100)
             uri
         } catch (error: Throwable) {
