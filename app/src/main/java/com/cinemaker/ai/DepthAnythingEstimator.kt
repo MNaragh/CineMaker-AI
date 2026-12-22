@@ -97,6 +97,10 @@ class DepthAnythingEstimator(context: Context) : AutoCloseable {
                         requireNotNull(contentDepth), source.width, source.height, true
                     )
                     val returned = requireNotNull(scaledDepth)
+                    // createScaledBitmap may return contentDepth itself when sizes match.
+                    // Transfer ownership in that case so the finally block does not recycle
+                    // the bitmap that is being returned to the caller.
+                    if (returned === contentDepth) contentDepth = null
                     scaledDepth = null
                     returned
                 } finally {
