@@ -912,6 +912,11 @@ object StillImageVideoExporter {
 
             firstRenderError?.let {
                 CineMakerErrorReporter.record(context, "Surface render frame recovery", it, "FRAME_RENDER_FALLBACK")
+                throw IllegalStateException(
+                    "رندر سه‌بعدی در یکی از فریم‌ها شکست خورد؛ فریم اضطراری فقط برای تشخیص/جلوگیری از فریم سیاه ساخته شد و خروجی منتشر نمی‌شود. " +
+                        "علت: ${it.message ?: it.javaClass.simpleName}",
+                    it
+                )
             }
 
             activeRenderer.close()
