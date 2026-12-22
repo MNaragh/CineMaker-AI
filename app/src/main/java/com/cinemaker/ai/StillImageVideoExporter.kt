@@ -392,20 +392,23 @@ object StillImageVideoExporter {
             }
             // Sample inside the visible body of the clip. The first and last frames
             // may be intentionally black when the selected transition is Fade to Black.
-            // Avoid exact clip/scene boundaries where fade transitions may be black.
-            // Four interior samples make the gate reliable for both single- and multi-scene clips.
-            val times = listOf(20L, 35L, 65L, 80L)
+            // Sample six interior positions so short transitions or scene boundaries
+            // cannot make a valid export fail because of only one unlucky decode point.
+            val times = listOf(10L, 25L, 40L, 60L, 75L, 90L)
                 .map { (duration * it / 100L).coerceAtLeast(150L) }
                 .distinct()
             var validFrames = 0
+            val sampleDiagnostics = mutableListOf<String>()
             for (time in times) {
-                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
+                val frame = retriever.getFrameAtTime(time * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                if (frame == null) {
+                    sampleDiagnostics += "${time}ms:null-frame"
+                    continue
+                }
                 try {
                     var visible = 0
                     var total = 0
                     var lumaSum = 0L
-                    // A denser sample and an average-luma floor prevent a tiny always-on
-                    // creator signature from making an otherwise black MP4 pass validation.
                     val sx = (frame.width / 32).coerceAtLeast(1)
                     val sy = (frame.height / 32).coerceAtLeast(1)
                     var y = 0
@@ -424,13 +427,18 @@ object StillImageVideoExporter {
                         }
                         y += sy
                     }
-                    if (FrameQualityGate.isAcceptable(total, visible, lumaSum)) validFrames++
+                    val acceptable = FrameQualityGate.isAcceptable(total, visible, lumaSum)
+                    if (acceptable) validFrames++
+                    val averageLuma = if (total > 0) lumaSum / total else 0L
+                    val visiblePercent = if (total > 0) visible * 100 / total else 0
+                    sampleDiagnostics += "${time}ms:${frame.width}x${frame.height},avgY=${averageLuma},visible=${visiblePercent}%,pass=${acceptable}"
                 } finally {
                     if (!frame.isRecycled) frame.recycle()
                 }
             }
             check(validFrames >= 2) {
-                "کنترل کیفیت رد شد: حداقل دو فریم داخلی از MP4 باید تصویر قابل‌مشاهده داشته باشند؛ فایل منتشر نشد."
+                "کنترل کیفیت رد شد: حداقل دو فریم داخلی از MP4 باید تصویر قابل‌مشاهده داشته باشند؛ فایل منتشر نشد. " +
+                    "فریم‌های سالم: $validFrames از ${times.size}. نمونه‌ها: " + sampleDiagnostics.joinToString(" | ")
             }
         } catch (e: Exception) {
             throw IllegalStateException("اعتبارسنجی نهایی ویدئو ناموفق بود: " + (e.message ?: "خطای رمزگشایی MP4"), e)
